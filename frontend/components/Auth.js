@@ -8,10 +8,10 @@ export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState(
   if(!st)return null;
   return <div className="auth"><div className="card">
     {st.pharmacy?.logo&&<img className="logo" src={st.pharmacy.logo} alt=""/>}
-    <h2>{st.setup?"Set up your pharmacy":st.pharmacy.name}</h2>
-    {st.setup&&<><p className="mu">These details appear on the menu and on receipts. You can change them later in Settings.</p>
-      <input placeholder="Pharmacy name" {...set("name")}/><input placeholder="Address" {...set("address")}/>
-      <p className="mu">Logo (optional)</p><input type="file" accept="image/png,image/jpeg" onChange={x=>x.target.files[0]&&shrinkLogo(x.target.files[0],setLogo)}/>
-      <p className="mu">Brand color</p><input type="color" {...set("color")}/><input placeholder="Your name (administrator)" {...set("adminName")}/></>}
-    <input type="email" placeholder="Email" {...set("email")}/><input type="password" placeholder={st.setup?"Password (8+ characters)":"Password"} {...set("password")}/>
-    {e&&<p className="err">{e}</p>}<button className="btn" onClick={go}>{st.setup?"Create pharmacy":"Sign in"}</button></div></div>}
+    <h2>{st.setup?"Configurez votre pharmacie":st.pharmacy.name}</h2>
+    {st.setup&&<><p className="mu">Ces informations apparaissent dans le menu et sur les reçus. Vous pourrez les modifier plus tard dans les Paramètres.</p>
+      <input placeholder="Nom de la pharmacie" {...set("name")}/><input placeholder="Adresse" {...set("address")}/>
+      <p className="mu">Logo (facultatif)</p><input type="file" accept="image/png,image/jpeg" onChange={x=>x.target.files[0]&&shrinkLogo(x.target.files[0],setLogo)}/>
+      <p className="mu">Couleur de la marque</p><input type="color" {...set("color")}/><input placeholder="Votre nom (administrateur)" {...set("adminName")}/></>}
+    <input type="email" placeholder="E-mail" {...set("email")}/><input type="password" placeholder={st.setup?"Mot de passe (8 caractères minimum)":"Mot de passe"} {...set("password")}/>
+    {e&&<p className="err">{e}</p>}<button className="btn" onClick={go}>{st.setup?"Créer la pharmacie":"Se connecter"}</button></div></div>}

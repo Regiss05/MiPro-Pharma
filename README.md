@@ -1,32 +1,32 @@
 # MiPro-PHARMA
 
-Pharmacy management system. Stack: Next.js (React), Node.js/Express, PostgreSQL, Redis, Nginx, Docker.
+Système de gestion de pharmacie. Technologies : Next.js (React), Node.js/Express, PostgreSQL, Redis, Nginx, Docker.
 
-## Run
+## Lancement
 ```
-cp .env.example .env        # set POSTGRES_PASSWORD and JWT_SECRET (openssl rand -hex 48)
+cp .env.example .env        # définir POSTGRES_PASSWORD et JWT_SECRET (openssl rand -hex 48)
 docker compose up -d --build
 ```
-Open http://localhost. The first visit shows the setup screen: the pharmacy chooses its name, address,
-logo and brand color and creates the administrator account. Admins add staff in Settings.
+Ouvrez http://localhost. La première visite affiche l'écran de configuration : la pharmacie choisit son nom, son adresse,
+son logo et sa couleur de marque, puis crée le compte administrateur. Les administrateurs ajoutent le personnel dans Paramètres.
 
-## Layout
-- `backend/db/schema.sql` PostgreSQL schema (loaded on first start; audit_log is append-only via trigger)
-- `backend/src/lib.js` DB pool, transactions, RBAC permissions, audit helper, FEFO stock engine
-- `backend/src/routes.js` REST API: auth, settings, users, catalogue, lots/stock, purchasing, sales, cash, dashboard, audit
-- `frontend/` Next.js app (login/setup, dashboard, POS, catalogue, stock, purchasing, cash, audit, settings)
-- `nginx/default.conf` routes `/api` to the backend and everything else to the frontend
-- `scripts/backup.sh` daily pg_dump with 14-day retention (add to cron)
+## Structure
+- `backend/db/schema.sql` schéma PostgreSQL (chargé au premier démarrage ; audit_log est en ajout seul via un trigger)
+- `backend/src/lib.js` connexion BD, transactions, permissions par rôle, journal d'audit, moteur de stock FEFO
+- `backend/src/routes.js` API REST : authentification, paramètres, utilisateurs, catalogue, lots/stock, achats, ventes, caisse, tableau de bord, audit
+- `frontend/` application Next.js (connexion/configuration, tableau de bord, point de vente, catalogue, stock, achats, caisse, audit, paramètres)
+- `nginx/default.conf` redirige `/api` vers le backend et tout le reste vers le frontend
+- `scripts/backup.sh` pg_dump quotidien avec rétention de 14 jours (à ajouter au cron)
 
-## Roles
-admin, pharmacist, cashier, stock_manager, accountant. Permissions are in `PERMS` in `backend/src/lib.js`.
+## Rôles
+admin (administrateur), pharmacist (pharmacien), cashier (caissier), stock_manager (gestionnaire de stock), accountant (comptable). Les permissions sont dans `PERMS` de `backend/src/lib.js`.
 
-## Production notes
-- Put TLS in front (certbot with Nginx, or a Cloudflare/host proxy); only expose ports 80/443.
-- Keep `.env` out of git. Schema changes after first start need a migration tool (e.g. node-pg-migrate).
-- Redis is used for login lockout (5 failed attempts, 15 minutes).
+## Notes de production
+- Placez TLS devant (certbot avec Nginx, ou un proxy Cloudflare/hébergeur) ; n'exposez que les ports 80/443.
+- Ne versionnez pas `.env`. Les changements de schéma après le premier démarrage nécessitent un outil de migration (ex. node-pg-migrate).
+- Redis sert au blocage de connexion (5 échecs, 15 minutes).
 
-## Not built yet
-Patients and prescriptions, controlled-drug register, refunds/cancellations, customer credit accounts,
-supplier invoices, expenses and accounting reports, inter-pharmacy transfers, promotions/loyalty,
-alerts and notifications, mobile app, automated tests.
+## Pas encore développé
+Patients et ordonnances, registre des stupéfiants, remboursements/annulations, comptes crédit clients,
+factures fournisseurs, dépenses et rapports comptables, transferts inter-pharmacies, promotions/fidélité,
+alertes et notifications, application mobile, tests automatisés.

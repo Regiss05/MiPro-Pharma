@@ -8,5 +8,5 @@ export default function Home(){const[me,setMe]=useState(null),[ready,setReady]=u
   const nav=NAV.filter(n=>n.roles.includes(me.user.role)),cur=nav.find(n=>n.k===view)||nav[0],V=VIEWS[cur.k];
   return <div className="app"><aside>{me.pharmacy.logo&&<img className="logo" src={me.pharmacy.logo} alt=""/>}<h1>{me.pharmacy.name}</h1><small>{me.pharmacy.address}</small>
     {nav.map(n=><button key={n.k} className={n.k===cur.k?"on":""} onClick={()=>setView(n.k)}>{n.t}</button>)}
-    <button style={{marginTop:"auto"}} onClick={()=>{localStorage.removeItem("tok");setMe(null)}}>Sign out ({me.user.name})</button></aside>
+    <button style={{marginTop:"auto"}} onClick={()=>{localStorage.removeItem("tok");setMe(null)}}>Se déconnecter ({me.user.name})</button></aside>
     <main><h2>{cur.t}</h2><V me={me} refreshMe={()=>api("/auth/me").then(setMe)}/></main></div>}

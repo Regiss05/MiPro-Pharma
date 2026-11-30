@@ -4,5 +4,5 @@ app.use(helmet(),express.json({limit:"1mb"}),rate({windowMs:60000,limit:300}));
 app.get("/api/health",(q,s)=>s.json({ok:true}));
 app.use("/api",require("./routes"));
 app.use((e,q,s,n)=>{const st=e.status||(e.code==="23505"?409:500);if(st===500)console.error(e);
-  s.status(st).json({error:st===500?"Server error":(e.status?e.message:"Already exists")})});
+  s.status(st).json({error:st===500?"Erreur du serveur":(e.status?e.message:"Existe déjà")})});
 app.listen(4000,()=>console.log("MiPro API on :4000"));

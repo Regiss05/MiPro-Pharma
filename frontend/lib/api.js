@@ -1,6 +1,13 @@
 export async function api(path,o={}){const t=typeof window!=="undefined"?localStorage.getItem("tok"):null;
   const r=await fetch("/api"+path,{method:o.method||(o.body?"POST":"GET"),headers:{"Content-Type":"application/json",...(t?{Authorization:"Bearer "+t}:{})},body:o.body?JSON.stringify(o.body):undefined});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Request failed");return j}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Échec de la requête");return j}
+export const ROLE={admin:"Administrateur",pharmacist:"Pharmacien",cashier:"Caissier",stock_manager:"Gestionnaire de stock",accountant:"Comptable"};
+export const PAY={cash:"espèces",mobile_money:"mobile money",card:"carte",transfer:"virement",insurance:"assurance",credit:"crédit"};
+export const PO={draft:"brouillon",sent:"envoyée",partial:"partielle",received:"reçue",cancelled:"annulée"};
+export const LOT={available:"disponible",quarantine:"quarantaine",blocked:"bloqué",recalled:"rappelé",destroyed:"détruit"};
+export const MV={sale:"vente",receipt:"réception",adjustment:"ajustement"};
+export const ACT={LOGIN:"Connexion",SETTINGS_UPDATE:"Modification des paramètres",USER_CREATED:"Utilisateur créé",USER_ACTIVE:"Statut utilisateur modifié",PRODUCT_CREATED:"Produit créé",PRICE_CHANGED:"Prix modifié",STOCK_ADJUSTED:"Stock ajusté",SUPPLIER_CREATED:"Fournisseur créé",PO_CREATED:"Commande créée",PO_SENT:"Commande envoyée",GOODS_RECEIVED:"Marchandises reçues",CASH_OPENED:"Caisse ouverte",CASH_PAYOUT:"Sortie de caisse",CASH_DEPOSIT:"Entrée de caisse",CASH_CLOSED:"Caisse clôturée",SALE:"Vente"};
+export const tr=(m,k)=>m[k]||k;
 export const money=n=>"$"+Number(n||0).toFixed(2);
 export function applyBrand(p){const r=document.documentElement,n=parseInt(p.color.slice(1),16),f=c=>{c/=255;return c<=.03928?c/12.92:((c+.055)/1.055)**2.4};
   const L=.2126*f(n>>16)+.7152*f((n>>8)&255)+.0722*f(n&255);r.style.setProperty("--pr",p.color);r.style.setProperty("--pt",L>.4?"#111":"#fff");document.title=p.name}
