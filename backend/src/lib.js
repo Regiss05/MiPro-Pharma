@@ -1,6 +1,8 @@
 const {Pool,types}=require("pg"),jwt=require("jsonwebtoken"),Redis=require("ioredis");
 types.setTypeParser(1700,parseFloat);types.setTypeParser(20,parseInt);
-const pool=new Pool({connectionString:process.env.DATABASE_URL}),redis=new Redis(process.env.REDIS_URL);
+const pool=new Pool({connectionString:process.env.DATABASE_URL});
+const mem=new Map(),memRedis={async get(k){const e=mem.get(k);return e&&e.x>Date.now()?e.v:null},multi(){return{incr(k){this.k=k;return this},expire(k,s){this.s=s;return this},async exec(){const e=mem.get(this.k),v=(e&&e.x>Date.now()?+e.v:0)+1;mem.set(this.k,{v,x:Date.now()+this.s*1000})}}},async del(k){mem.delete(k)}};
+const redis=process.env.REDIS_URL?new Redis(process.env.REDIS_URL):memRedis;
 const err=(status,message)=>Object.assign(new Error(message),{status});
 const tx=async fn=>{const c=await pool.connect();try{await c.query("BEGIN");const r=await fn(c);await c.query("COMMIT");return r}catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}};
 const audit=(c,q,action,entity,detail)=>(c||pool).query("INSERT INTO audit_log(pharmacy_id,user_id,action,entity,detail,ip) VALUES($1,$2,$3,$4,$5,$6)",[q.user.ph,q.user.id,action,entity||null,detail||{},q.ip]);
