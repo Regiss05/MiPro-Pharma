@@ -1,7 +1,7 @@
 const r=require("express").Router(),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken");
 const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
 const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance","credit"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
-const PH="SELECT name,address,logo,color FROM pharmacies WHERE id=";
+const PH="SELECT name,address,logo,color,rate FROM pharmacies WHERE id=";
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
 // ---- public: first-run setup and login
 r.get("/auth/status",w(async(q,s)=>{const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount;s.json({setup:!x,pharmacy:x?(await pool.query(PH+"(SELECT min(id) FROM pharmacies)")).rows[0]:null})}));
@@ -19,8 +19,9 @@ r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLower
 r.use(auth);
 r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
 // ---- settings and users
-r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");
-  await pool.query("UPDATE pharmacies SET name=$1,address=$2,logo=$3,color=$4 WHERE id=$5",[b.name,b.address,b.logo||null,hex(b.color),q.user.ph]);await audit(null,q,"SETTINGS_UPDATE","pharmacy",{name:b.name});s.json({ok:true})}));
+r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;const rate=+b.rate;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
+  const old=(await pool.query("SELECT rate FROM pharmacies WHERE id=$1",[q.user.ph])).rows[0];
+  await pool.query("UPDATE pharmacies SET name=$1,address=$2,logo=$3,color=$4,rate=$5 WHERE id=$6",[b.name,b.address,b.logo||null,hex(b.color),rate,q.user.ph]);await audit(null,q,"SETTINGS_UPDATE","pharmacy",{name:b.name,rate:old.rate!==rate?{old:old.rate,new:rate}:rate});s.json({ok:true})}));
 r.get("/users",can("users"),w(async(q,s)=>s.json((await pool.query("SELECT id,name,email,role,active FROM users WHERE pharmacy_id=$1 ORDER BY id",[q.user.ph])).rows)));
 r.post("/users",can("users"),w(async(q,s)=>{const b=q.body;if(!ROLES.includes(b.role)||!b.name||!b.email||String(b.password||"").length<8)throw err(400,"Informations utilisateur invalides");
   const u=(await pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id",[q.user.ph,b.name,b.email.toLowerCase(),await bcrypt.hash(b.password,12),b.role])).rows[0];

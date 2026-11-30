@@ -8,7 +8,10 @@ export const LOT={available:"disponible",quarantine:"quarantaine",blocked:"bloqu
 export const MV={sale:"vente",receipt:"réception",adjustment:"ajustement"};
 export const ACT={LOGIN:"Connexion",SETTINGS_UPDATE:"Modification des paramètres",USER_CREATED:"Utilisateur créé",USER_ACTIVE:"Statut utilisateur modifié",PRODUCT_CREATED:"Produit créé",PRICE_CHANGED:"Prix modifié",STOCK_ADJUSTED:"Stock ajusté",SUPPLIER_CREATED:"Fournisseur créé",PO_CREATED:"Commande créée",PO_SENT:"Commande envoyée",GOODS_RECEIVED:"Marchandises reçues",CASH_OPENED:"Caisse ouverte",CASH_PAYOUT:"Sortie de caisse",CASH_DEPOSIT:"Entrée de caisse",CASH_CLOSED:"Caisse clôturée",SALE:"Vente"};
 export const tr=(m,k)=>m[k]||k;
+let RATE=2350;export const setRate=r=>{RATE=+r>0?+r:2350};
 export const money=n=>"$"+Number(n||0).toFixed(2);
+export const fc=n=>Math.round(Number(n||0)*RATE).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g," ")+" FC";
+export const both=n=>money(n)+" · "+fc(n);
 export function applyBrand(p){const r=document.documentElement,n=parseInt(p.color.slice(1),16),f=c=>{c/=255;return c<=.03928?c/12.92:((c+.055)/1.055)**2.4};
   const L=.2126*f(n>>16)+.7152*f((n>>8)&255)+.0722*f(n&255);r.style.setProperty("--pr",p.color);r.style.setProperty("--pt",L>.4?"#111":"#fff");document.title=p.name}
 export function shrinkLogo(file,cb){const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,128/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/png"))};im.src=fr.result};fr.readAsDataURL(file)}

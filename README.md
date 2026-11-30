@@ -18,6 +18,11 @@ son logo et sa couleur de marque, puis crée le compte administrateur. Les admin
 - `nginx/default.conf` redirige `/api` vers le backend et tout le reste vers le frontend
 - `scripts/backup.sh` pg_dump quotidien avec rétention de 14 jours (à ajouter au cron)
 
+## Devise et taux de change
+Les prix sont enregistrés en dollars (USD). Chaque montant s'affiche aussi en francs congolais (FC) au taux de la pharmacie,
+par défaut 1 $ = 2 350 FC. L'administrateur le modifie dans Paramètres. Les bases existantes reçoivent la colonne `rate`
+automatiquement au démarrage du backend (voir `backend/db/migration_rate.sql`).
+
 ## Rôles
 admin (administrateur), pharmacist (pharmacien), cashier (caissier), stock_manager (gestionnaire de stock), accountant (comptable). Les permissions sont dans `PERMS` de `backend/src/lib.js`.
 
