@@ -1,0 +1,93 @@
+const r=require("express").Router(),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken");
+const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
+const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance","credit"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
+const PH="SELECT name,address,logo,color FROM pharmacies WHERE id=";
+const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
+// ---- public: first-run setup and login
+r.get("/auth/status",w(async(q,s)=>{const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount;s.json({setup:!x,pharmacy:x?(await pool.query(PH+"(SELECT min(id) FROM pharmacies)")).rows[0]:null})}));
+r.post("/auth/setup",w(async(q,s)=>{const b=q.body;if((await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount)throw err(403,"Already set up");
+  if(!b.name||!b.address||!b.adminName||!b.email||!b.password||b.password.length<8||!logoOk(b.logo))throw err(400,"Enter name, address, your name, email and a password of 8+ characters");
+  await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,logo,color) VALUES($1,$2,$3,$4) RETURNING id",[b.name,b.address,b.logo||null,hex(b.color)])).rows[0].id;
+    await c.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,'admin')",[p,b.adminName,b.email.toLowerCase(),await bcrypt.hash(b.password,12)])});
+  s.status(201).json({ok:true})}));
+r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLowerCase(),k="fail:"+email;
+  if(+(await redis.get(k))>=5)throw err(429,"Too many attempts. Try again in 15 minutes.");
+  const u=(await pool.query("SELECT * FROM users WHERE email=$1 AND active",[email])).rows[0];
+  if(!u||!await bcrypt.compare(String(q.body.password||""),u.pass_hash)){await redis.multi().incr(k).expire(k,900).exec();throw err(401,"Wrong email or password")}
+  await redis.del(k);await audit(null,{user:{ph:u.pharmacy_id,id:u.id},ip:q.ip},"LOGIN","user");
+  s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
+r.use(auth);
+r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Please sign in");s.json({user:u,pharmacy:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
+// ---- settings and users
+r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Invalid details");
+  await pool.query("UPDATE pharmacies SET name=$1,address=$2,logo=$3,color=$4 WHERE id=$5",[b.name,b.address,b.logo||null,hex(b.color),q.user.ph]);await audit(null,q,"SETTINGS_UPDATE","pharmacy",{name:b.name});s.json({ok:true})}));
+r.get("/users",can("users"),w(async(q,s)=>s.json((await pool.query("SELECT id,name,email,role,active FROM users WHERE pharmacy_id=$1 ORDER BY id",[q.user.ph])).rows)));
+r.post("/users",can("users"),w(async(q,s)=>{const b=q.body;if(!ROLES.includes(b.role)||!b.name||!b.email||String(b.password||"").length<8)throw err(400,"Invalid user details");
+  const u=(await pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id",[q.user.ph,b.name,b.email.toLowerCase(),await bcrypt.hash(b.password,12),b.role])).rows[0];
+  await audit(null,q,"USER_CREATED","user",{id:u.id,role:b.role});s.status(201).json(u)}));
+r.patch("/users/:id",can("users"),w(async(q,s)=>{await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND pharmacy_id=$3 AND id<>$4",[!!q.body.active,q.params.id,q.user.ph,q.user.id]);await audit(null,q,"USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
+// ---- catalogue
+r.get("/products",w(async(q,s)=>{const m=has(q.user.role,"margin"),{rows}=await pool.query("SELECT p.*,(SELECT COALESCE(sum(qty),0) FROM lots WHERE product_id=p.id AND status='available' AND expiry>=CURRENT_DATE)::int AS stock FROM products p WHERE pharmacy_id=$1 AND active ORDER BY name",[q.user.ph]);s.json(rows.map(p=>m?p:{...p,cost:undefined}))}));
+r.post("/products",can("product_write"),w(async(q,s)=>{const b=q.body;if(!b.name||!(+b.price>=0)||!(+b.cost>=0))throw err(400,"Enter a name, price and cost");
+  const p=(await pool.query("INSERT INTO products(pharmacy_id,name,form,category,barcode,cost,price,min_stock,rx) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",[q.user.ph,b.name,b.form||null,b.category||null,b.barcode||null,+b.cost,+b.price,+b.minStock||0,!!b.rx])).rows[0];
+  await audit(null,q,"PRODUCT_CREATED","product",{id:p.id,name:b.name});s.status(201).json(p)}));
+r.patch("/products/:id/price",can("product_write"),w(async(q,s)=>{await tx(async c=>{const o=(await c.query("SELECT price FROM products WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE",[q.params.id,q.user.ph])).rows[0];if(!o||!(+q.body.price>=0))throw err(400,"Invalid price");
+  await c.query("UPDATE products SET price=$1 WHERE id=$2",[+q.body.price,q.params.id]);await audit(c,q,"PRICE_CHANGED","product",{id:+q.params.id,old:o.price,new:+q.body.price})});s.json({ok:true})}));
+// ---- stock
+r.get("/lots",can("stock_read"),w(async(q,s)=>s.json((await pool.query("SELECT l.*,p.name AS product,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 ORDER BY l.expiry",[q.user.ph])).rows)));
+r.get("/stock/movements",can("stock_read"),w(async(q,s)=>s.json((await pool.query("SELECT m.*,p.name AS product,l.lot_no FROM stock_movements m JOIN products p ON p.id=m.product_id LEFT JOIN lots l ON l.id=m.lot_id WHERE m.pharmacy_id=$1 ORDER BY m.id DESC LIMIT 50",[q.user.ph])).rows)));
+r.post("/stock/adjust",can("stock_adjust"),w(async(q,s)=>{const {lotId,delta,reason}=q.body;if(!Number.isInteger(delta)||!delta||!reason)throw err(400,"Enter a change and a reason");
+  await tx(async c=>{const l=(await c.query("SELECT * FROM lots WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE",[lotId,q.user.ph])).rows[0];if(!l||l.qty+delta<0)throw err(400,"Invalid adjustment");
+    await c.query("UPDATE lots SET qty=qty+$1 WHERE id=$2",[delta,lotId]);await move(c,q.user.ph,l.product_id,lotId,"adjustment",delta,null,q.user.id,reason);
+    await audit(c,q,"STOCK_ADJUSTED","lot",{lot:l.lot_no,old:l.qty,new:l.qty+delta,reason})});s.json({ok:true})}));
+// ---- purchasing
+r.get("/suppliers",can("buy"),w(async(q,s)=>s.json((await pool.query("SELECT * FROM suppliers WHERE pharmacy_id=$1 ORDER BY name",[q.user.ph])).rows)));
+r.post("/suppliers",can("buy"),w(async(q,s)=>{if(!q.body.name)throw err(400,"Enter a supplier name");const x=(await pool.query("INSERT INTO suppliers(pharmacy_id,name,phone,email) VALUES($1,$2,$3,$4) RETURNING id",[q.user.ph,q.body.name,q.body.phone||null,q.body.email||null])).rows[0];await audit(null,q,"SUPPLIER_CREATED","supplier",x);s.status(201).json(x)}));
+r.get("/purchase-orders",can("buy"),w(async(q,s)=>s.json((await pool.query("SELECT o.id,o.status,o.created_at,s.name AS supplier,(SELECT json_agg(json_build_object('id',i.id,'productId',i.product_id,'product',p.name,'qty',i.qty,'received',i.received)) FROM po_items i JOIN products p ON p.id=i.product_id WHERE i.po_id=o.id) AS items FROM purchase_orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.pharmacy_id=$1 ORDER BY o.id DESC",[q.user.ph])).rows)));
+r.post("/purchase-orders",can("buy"),w(async(q,s)=>{const {supplierId,items}=q.body;if(!supplierId||!Array.isArray(items)||!items.length)throw err(400,"Choose a supplier and at least one product");
+  const id=await tx(async c=>{if(!(await c.query("SELECT 1 FROM suppliers WHERE id=$1 AND pharmacy_id=$2",[supplierId,q.user.ph])).rowCount)throw err(404,"Unknown supplier");
+    const o=(await c.query("INSERT INTO purchase_orders(pharmacy_id,supplier_id,created_by) VALUES($1,$2,$3) RETURNING id",[q.user.ph,supplierId,q.user.id])).rows[0].id;
+    for(const i of items){if(!(+i.qty>0))throw err(400,"Invalid quantity");await c.query("INSERT INTO po_items(po_id,product_id,qty,unit_cost) VALUES($1,$2,$3,$4)",[o,i.productId,+i.qty,i.unitCost||null])}
+    await audit(c,q,"PO_CREATED","purchase_order",{id:o});return o});s.status(201).json({id})}));
+r.post("/purchase-orders/:id/send",can("buy"),w(async(q,s)=>{const x=await pool.query("UPDATE purchase_orders SET status='sent' WHERE id=$1 AND pharmacy_id=$2 AND status='draft'",[q.params.id,q.user.ph]);if(!x.rowCount)throw err(409,"Only draft orders can be sent");await audit(null,q,"PO_SENT","purchase_order",{id:+q.params.id});s.json({ok:true})}));
+// partial receipts: each line creates a lot and a stock movement in one transaction
+r.post("/purchase-orders/:id/receive",can("buy"),w(async(q,s)=>{await tx(async c=>{const o=(await c.query("SELECT * FROM purchase_orders WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE",[q.params.id,q.user.ph])).rows[0];
+    if(!o||!["sent","partial"].includes(o.status))throw err(409,"This order cannot receive goods");
+    for(const l of q.body.lines||[]){const it=(await c.query("SELECT * FROM po_items WHERE id=$1 AND po_id=$2 FOR UPDATE",[l.itemId,o.id])).rows[0],n=+l.qty;
+      if(!it||!l.lotNo||!l.expiry||!(n>0)||n>it.qty-it.received)throw err(400,"Check lot number, expiry date and quantity");
+      const lot=(await c.query("INSERT INTO lots(pharmacy_id,product_id,lot_no,expiry,qty) VALUES($1,$2,$3,$4,$5) ON CONFLICT(product_id,lot_no) DO UPDATE SET qty=lots.qty+EXCLUDED.qty RETURNING id",[q.user.ph,it.product_id,l.lotNo,l.expiry,n])).rows[0];
+      await c.query("UPDATE po_items SET received=received+$1 WHERE id=$2",[n,it.id]);await move(c,q.user.ph,it.product_id,lot.id,"receipt",n,"PO-"+o.id,q.user.id)}
+    const open=(await c.query("SELECT 1 FROM po_items WHERE po_id=$1 AND received<qty",[o.id])).rowCount;
+    await c.query("UPDATE purchase_orders SET status=$1 WHERE id=$2",[open?"partial":"received",o.id]);await audit(c,q,"GOODS_RECEIVED","purchase_order",{id:o.id,lines:q.body.lines})});s.json({ok:true})}));
+// ---- cash register
+const expected=async(c,sid)=>(await c.query("SELECT s.opening_float+COALESCE((SELECT sum(total) FROM sales WHERE session_id=s.id AND payment_method='cash'),0)+COALESCE((SELECT sum(amount) FROM cash_movements WHERE session_id=s.id AND type='deposit'),0)-COALESCE((SELECT sum(amount) FROM cash_movements WHERE session_id=s.id AND type='payout'),0) AS e FROM cash_sessions s WHERE s.id=$1",[sid])).rows[0].e;
+r.get("/cash/current",can("cash"),w(async(q,s)=>{const x=(await pool.query("SELECT * FROM cash_sessions WHERE user_id=$1 AND closed_at IS NULL",[q.user.id])).rows[0];
+  s.json(x?{...x,expected:await expected(pool,x.id),byMethod:(await pool.query("SELECT payment_method,sum(total) AS total FROM sales WHERE session_id=$1 GROUP BY 1",[x.id])).rows}:null)}));
+r.post("/cash/open",can("cash"),w(async(q,s)=>{if(!(+q.body.openingFloat>=0))throw err(400,"Enter the opening float");const x=(await pool.query("INSERT INTO cash_sessions(pharmacy_id,user_id,opening_float) VALUES($1,$2,$3) RETURNING id",[q.user.ph,q.user.id,+q.body.openingFloat])).rows[0];await audit(null,q,"CASH_OPENED","cash_session",x);s.status(201).json(x)}));
+r.post("/cash/movement",can("cash"),w(async(q,s)=>{const {type,amount,reason}=q.body;if(!["payout","deposit"].includes(type)||!(+amount>0)||!reason)throw err(400,"Enter an amount and a reason");
+  const x=(await pool.query("SELECT id FROM cash_sessions WHERE user_id=$1 AND closed_at IS NULL",[q.user.id])).rows[0];if(!x)throw err(409,"Open the register first");
+  await pool.query("INSERT INTO cash_movements(session_id,type,amount,reason) VALUES($1,$2,$3,$4)",[x.id,type,+amount,reason]);await audit(null,q,"CASH_"+type.toUpperCase(),"cash_session",{amount:+amount,reason});s.json({ok:true})}));
+r.post("/cash/close",can("cash"),w(async(q,s)=>{const out=await tx(async c=>{const x=(await c.query("SELECT id FROM cash_sessions WHERE user_id=$1 AND closed_at IS NULL FOR UPDATE",[q.user.id])).rows[0];if(!x||!(+q.body.counted>=0))throw err(400,"Enter the counted cash");
+    const e=await expected(c,x.id);await c.query("UPDATE cash_sessions SET closed_at=now(),expected=$1,counted=$2 WHERE id=$3",[e,+q.body.counted,x.id]);
+    const o={expected:e,counted:+q.body.counted,difference:money(+q.body.counted-e)};await audit(c,q,"CASH_CLOSED","cash_session",o);return o});s.json(out)}));
+// ---- sales (server-side prices, FEFO allocation, stock + sale + audit in one transaction)
+r.post("/sales",can("sell"),w(async(q,s)=>{const {items,paymentMethod,rxChecked}=q.body,d=+(q.body.discountPct||0),{ph,id,role}=q.user;
+  if(!Array.isArray(items)||!items.length)throw err(400,"The cart is empty");if(!PAY.includes(paymentMethod))throw err(400,"Choose a payment method");
+  if(!(d>=0&&d<=100))throw err(400,"Invalid discount");if(d>10&&!has(role,"discount_big"))throw err(403,"Discounts above 10% need pharmacist approval");
+  s.status(201).json(await tx(async c=>{const se=(await c.query("SELECT id FROM cash_sessions WHERE user_id=$1 AND closed_at IS NULL",[id])).rows[0];if(!se)throw err(409,"Open your cash register first");
+    const lines=[];let sub=0;for(const it of items){const n=+it.qty;if(!Number.isInteger(n)||n<1)throw err(400,"Invalid quantity");
+      const p=(await c.query("SELECT * FROM products WHERE id=$1 AND pharmacy_id=$2 AND active",[it.productId,ph])).rows[0];if(!p)throw err(404,"Unknown product");
+      if(p.rx&&!rxChecked)throw err(422,"The pharmacist must confirm the prescription for "+p.name);lines.push({p,n});sub+=p.price*n}
+    const total=money(sub*(1-d/100)),sale=(await c.query("INSERT INTO sales(pharmacy_id,user_id,session_id,subtotal,discount_pct,total,payment_method) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,created_at",[ph,id,se.id,money(sub),d,total,paymentMethod])).rows[0],out=[];
+    for(const {p,n} of lines)for(const a of await fefo(c,ph,p.id,n,"S-"+sale.id,id)){await c.query("INSERT INTO sale_items(sale_id,product_id,lot_id,qty,price,cost) VALUES($1,$2,$3,$4,$5,$6)",[sale.id,p.id,a.lotId,a.qty,p.price,p.cost]);out.push({product:p.name,lot:a.lotNo,qty:a.qty,price:p.price})}
+    await audit(c,q,"SALE","sale",{id:sale.id,total,paymentMethod,discountPct:d});return {id:sale.id,at:sale.created_at,subtotal:money(sub),discountPct:d,total,paymentMethod,items:out}}))}));
+r.get("/sales",can("dashboard"),w(async(q,s)=>s.json((await pool.query("SELECT s.id,s.total,s.payment_method,s.created_at,u.name AS cashier FROM sales s JOIN users u ON u.id=s.user_id WHERE s.pharmacy_id=$1 ORDER BY s.id DESC LIMIT 30",[q.user.ph])).rows)));
+// ---- dashboard and audit
+r.get("/dashboard",can("dashboard"),w(async(q,s)=>{const ph=q.user.ph,one=async(sql)=>(await pool.query(sql,[ph])).rows;const [t]=await one("SELECT COALESCE(sum(total),0) AS total,count(*)::int AS n FROM sales WHERE pharmacy_id=$1 AND created_at>=CURRENT_DATE");
+  const [v]=await one("SELECT COALESCE(sum(l.qty*p.cost),0) AS v FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.status='available' AND l.expiry>=CURRENT_DATE"),m=has(q.user.role,"margin");
+  const [g]=m?await one("SELECT COALESCE(sum(si.qty*(si.price-si.cost)),0) AS g FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.pharmacy_id=$1 AND s.created_at>=CURRENT_DATE"):[null];
+  s.json({salesToday:t.total,salesCount:t.n,stockValue:m?v.v:null,grossProfit:g&&g.g,
+    low:await one("SELECT p.name,p.min_stock,COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)::int AS stock FROM products p LEFT JOIN lots l ON l.product_id=p.id WHERE p.pharmacy_id=$1 AND p.active GROUP BY p.id HAVING COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)<=p.min_stock"),
+    expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry")})}));
+r.get("/audit",can("audit"),w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.entity,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 100",[q.user.ph])).rows)));
+module.exports=r;

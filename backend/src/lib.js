@@ -1,0 +1,18 @@
+const {Pool,types}=require("pg"),jwt=require("jsonwebtoken"),Redis=require("ioredis");
+types.setTypeParser(1700,parseFloat);types.setTypeParser(20,parseInt);
+const pool=new Pool({connectionString:process.env.DATABASE_URL}),redis=new Redis(process.env.REDIS_URL);
+const err=(status,message)=>Object.assign(new Error(message),{status});
+const tx=async fn=>{const c=await pool.connect();try{await c.query("BEGIN");const r=await fn(c);await c.query("COMMIT");return r}catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}};
+const audit=(c,q,action,entity,detail)=>(c||pool).query("INSERT INTO audit_log(pharmacy_id,user_id,action,entity,detail,ip) VALUES($1,$2,$3,$4,$5,$6)",[q.user.ph,q.user.id,action,entity||null,detail||{},q.ip]);
+const PERMS={admin:["*"],pharmacist:["dashboard","sell","cash","discount_big","product_write","stock_read","stock_adjust","audit","margin"],cashier:["sell","cash"],stock_manager:["dashboard","product_write","stock_read","stock_adjust","buy","margin"],accountant:["dashboard","cash","audit","margin"]};
+const has=(role,p)=>PERMS[role].includes("*")||PERMS[role].includes(p);
+const can=p=>(q,s,n)=>has(q.user.role,p)?n():n(err(403,"You do not have permission for this action"));
+const auth=(q,s,n)=>{try{q.user=jwt.verify((q.headers.authorization||"").slice(7),process.env.JWT_SECRET);n()}catch{n(err(401,"Please sign in"))}};
+const money=x=>Math.round(x*100)/100;
+const move=(c,ph,pid,lot,type,qty,ref,uid,reason)=>c.query("INSERT INTO stock_movements(pharmacy_id,product_id,lot_id,type,qty,ref,user_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[ph,pid,lot,type,qty,ref,uid,reason||null]);
+// FEFO: take stock from the lot expiring first; never from expired, blocked or quarantined lots
+async function fefo(c,ph,pid,qty,ref,uid){let need=qty;const out=[];
+  const {rows}=await c.query("SELECT id,qty,lot_no FROM lots WHERE pharmacy_id=$1 AND product_id=$2 AND status='available' AND expiry>=CURRENT_DATE AND qty>0 ORDER BY expiry,id FOR UPDATE",[ph,pid]);
+  for(const l of rows){if(!need)break;const k=Math.min(need,l.qty);await c.query("UPDATE lots SET qty=qty-$1 WHERE id=$2",[k,l.id]);await move(c,ph,pid,l.id,"sale",-k,ref,uid);out.push({lotId:l.id,lotNo:l.lot_no,qty:k});need-=k}
+  if(need)throw err(409,"Not enough sellable stock");return out}
+module.exports={pool,redis,tx,audit,has,can,auth,err,money,move,fefo};

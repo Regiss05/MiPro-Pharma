@@ -1,0 +1,12 @@
+"use client";
+import {useEffect,useState} from "react";import {api,applyBrand} from "../lib/api";
+import {Auth} from "../components/Auth";import {VIEWS,NAV} from "../components/views";
+export default function Home(){const[me,setMe]=useState(null),[ready,setReady]=useState(false),[view,setView]=useState("dash");
+  useEffect(()=>{api("/auth/me").then(setMe).catch(()=>localStorage.removeItem("tok")).finally(()=>setReady(true))},[]);
+  useEffect(()=>{if(me)applyBrand(me.pharmacy)},[me]);
+  if(!ready)return null;if(!me)return <Auth onDone={setMe}/>;
+  const nav=NAV.filter(n=>n.roles.includes(me.user.role)),cur=nav.find(n=>n.k===view)||nav[0],V=VIEWS[cur.k];
+  return <div className="app"><aside>{me.pharmacy.logo&&<img className="logo" src={me.pharmacy.logo} alt=""/>}<h1>{me.pharmacy.name}</h1><small>{me.pharmacy.address}</small>
+    {nav.map(n=><button key={n.k} className={n.k===cur.k?"on":""} onClick={()=>setView(n.k)}>{n.t}</button>)}
+    <button style={{marginTop:"auto"}} onClick={()=>{localStorage.removeItem("tok");setMe(null)}}>Sign out ({me.user.name})</button></aside>
+    <main><h2>{cur.t}</h2><V me={me} refreshMe={()=>api("/auth/me").then(setMe)}/></main></div>}
