@@ -1,0 +1,12 @@
+"use client";
+import {useEffect,useState} from "react";import {api,both,bothAt,fc,money,tr,ACT} from "../lib/api";
+export const useLoad=p=>{const[d,setD]=useState(null),load=()=>api(p).then(setD).catch(()=>setD(null));useEffect(()=>{load()},[p]);return[d,load]};
+export const useAct=()=>{const[m,setM]=useState(null);return[m,async(fn,ok)=>{try{await fn();setM({t:ok||"Enregistré"})}catch(e){setM({e:e.message})}}]};
+export const Msg=({m})=>m?<p className={m.e?"err":"ok"}>{m.e||m.t}</p>:null;
+export const bind=(f,set,k)=>({value:f[k]??"",onChange:e=>set({...f,[k]:e.target.value})});
+export const Tbl=({head,rows})=><div className="sc"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>;
+export const Two=({v})=><>{money(v)}<div className="mu">{fc(v)}</div></>;
+export const Fc=({v})=>+v>0?<span className="mu">≈ {fc(v)}</span>:null;
+export const MK={SALE:["total"],CASH_PAYOUT:["amount"],CASH_DEPOSIT:["amount"],CASH_CLOSED:["expected","counted","difference"],PRICE_CHANGED:["old","new"]};
+export const det=(a,d,rate)=>Object.entries(d||{}).map(([k,v])=>k+": "+((MK[a]||[]).includes(k)&&typeof v==="number"?(rate?bothAt(v,rate):both(v)):typeof v==="object"?JSON.stringify(v):v)).join(", ");
+export const dt=s=>new Date(s).toLocaleString("fr-FR");

@@ -2,9 +2,10 @@ const r=require("express").Router(),bcrypt=require("bcryptjs"),jwt=require("json
 const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
 const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance","credit"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
 const PH="SELECT name,address,logo,color,rate FROM pharmacies WHERE id=";
+const SAPH={name:"MiPro-PHARMA",address:"Super administration",logo:null,color:"#0a0a0a",rate:2350};
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
 // ---- public: first-run setup and login
-r.get("/auth/status",w(async(q,s)=>{const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount;s.json({setup:!x,pharmacy:x?(await pool.query(PH+"(SELECT min(id) FROM pharmacies)")).rows[0]:null})}));
+r.get("/auth/status",w(async(q,s)=>{const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount,one=(await pool.query("SELECT count(*) AS n FROM pharmacies")).rows[0].n===1;s.json({setup:!x,pharmacy:x&&one?(await pool.query(PH+"(SELECT min(id) FROM pharmacies)")).rows[0]:null})}));
 r.post("/auth/setup",w(async(q,s)=>{const b=q.body;if((await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount)throw err(403,"Déjà configuré");
   if(!b.name||!b.address||!b.adminName||!b.email||!b.password||b.password.length<8||!logoOk(b.logo))throw err(400,"Saisissez le nom, l'adresse, votre nom, votre e-mail et un mot de passe d'au moins 8 caractères");
   await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,logo,color) VALUES($1,$2,$3,$4) RETURNING id",[b.name,b.address,b.logo||null,hex(b.color)])).rows[0].id;
@@ -14,10 +15,11 @@ r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLower
   if(+(await redis.get(k))>=5)throw err(429,"Trop de tentatives. Réessayez dans 15 minutes.");
   const u=(await pool.query("SELECT * FROM users WHERE email=$1 AND active",[email])).rows[0];
   if(!u||!await bcrypt.compare(String(q.body.password||""),u.pass_hash)){await redis.multi().incr(k).expire(k,900).exec();throw err(401,"E-mail ou mot de passe incorrect")}
+  if(u.role!=="superadmin"){const ph=(await pool.query("SELECT active FROM pharmacies WHERE id=$1",[u.pharmacy_id])).rows[0];if(!ph||!ph.active)throw err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme.")}
   await redis.del(k);await audit(null,{user:{ph:u.pharmacy_id,id:u.id},ip:q.ip},"LOGIN","user");
   s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
 r.use(auth);
-r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
+r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?SAPH:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
 // ---- settings and users
 r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;const rate=+b.rate;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
   const old=(await pool.query("SELECT rate FROM pharmacies WHERE id=$1",[q.user.ph])).rows[0];
@@ -91,4 +93,44 @@ r.get("/dashboard",can("dashboard"),w(async(q,s)=>{const ph=q.user.ph,one=async(
     low:await one("SELECT p.name,p.min_stock,COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)::int AS stock FROM products p LEFT JOIN lots l ON l.product_id=p.id WHERE p.pharmacy_id=$1 AND p.active GROUP BY p.id HAVING COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)<=p.min_stock"),
     expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry")})}));
 r.get("/audit",can("audit"),w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.entity,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 100",[q.user.ph])).rows)));
+// ---- super administrateur : vue et contrôle de toutes les pharmacies
+const sa=can("sa"),ADM=(q,pid)=>({user:{ph:pid,id:q.user.id},ip:q.ip}),PF=q=>q.query.pharmacy?+q.query.pharmacy:null;
+const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.rate,p.active,p.created_at,"+
+  "(SELECT count(*) FROM users u WHERE u.pharmacy_id=p.id AND u.active) AS users,"+
+  "(SELECT COALESCE(sum(total),0) FROM sales s WHERE s.pharmacy_id=p.id AND s.created_at>=CURRENT_DATE) AS sales_today,"+
+  "(SELECT count(*) FROM sales s WHERE s.pharmacy_id=p.id AND s.created_at>=CURRENT_DATE) AS count_today,"+
+  "(SELECT COALESCE(sum(total),0) FROM sales s WHERE s.pharmacy_id=p.id) AS sales_total,"+
+  "(SELECT count(*) FROM sales s WHERE s.pharmacy_id=p.id) AS sales_count,"+
+  "(SELECT COALESCE(sum(si.qty*(si.price-si.cost)),0) FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.pharmacy_id=p.id) AS profit_total,"+
+  "(SELECT COALESCE(sum(l.qty*pr.cost),0) FROM lots l JOIN products pr ON pr.id=l.product_id WHERE l.pharmacy_id=p.id AND l.status='available' AND l.expiry>=CURRENT_DATE) AS stock_value,"+
+  "(SELECT count(*) FROM products WHERE pharmacy_id=p.id AND active) AS products,"+
+  "(SELECT max(created_at) FROM sales WHERE pharmacy_id=p.id) AS last_sale FROM pharmacies p";
+r.get("/admin/pharmacies",sa,w(async(q,s)=>s.json((await pool.query(PSTAT+" ORDER BY p.name")).rows)));
+r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||2350);
+  if(!b.name||!b.address||!b.adminName||!b.email||String(b.password||"").length<8||!(rate>0&&rate<1e7))throw err(400,"Saisissez le nom, l'adresse, le taux, le nom de l'administrateur, son e-mail et un mot de passe d'au moins 8 caractères");
+  const id=await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,color,rate) VALUES($1,$2,$3,$4) RETURNING id",[b.name,b.address,hex(b.color),rate])).rows[0].id;
+    await c.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,'admin')",[p,b.adminName,b.email.toLowerCase(),await bcrypt.hash(b.password,12)]);
+    await audit(c,ADM(q,p),"PHARMACY_CREATED","pharmacy",{name:b.name});return p});s.status(201).json({id})}));
+r.patch("/admin/pharmacies/:id",sa,w(async(q,s)=>{const b=q.body,id=+q.params.id,rate=b.rate===undefined?null:+b.rate;
+  if(rate!==null&&!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
+  const old=(await pool.query("SELECT name,rate,active FROM pharmacies WHERE id=$1",[id])).rows[0];if(!old)throw err(404,"Pharmacie inconnue");
+  await pool.query("UPDATE pharmacies SET active=COALESCE($1,active),rate=COALESCE($2,rate),name=COALESCE($3,name),address=COALESCE($4,address) WHERE id=$5",[b.active===undefined?null:!!b.active,rate,b.name||null,b.address||null,id]);
+  if(b.active!==undefined&&!!b.active!==old.active)await audit(null,ADM(q,id),b.active?"PHARMACY_ACTIVATED":"PHARMACY_SUSPENDED","pharmacy",{name:old.name});
+  if(rate!==null&&rate!==old.rate)await audit(null,ADM(q,id),"PHARMACY_UPDATED","pharmacy",{rate:{old:old.rate,new:rate}});
+  s.json({ok:true})}));
+r.get("/admin/pharmacies/:id",sa,w(async(q,s)=>{const id=+q.params.id,one=async sql=>(await pool.query(sql,[id])).rows,[p]=await one(PSTAT+" WHERE p.id=$1");if(!p)throw err(404,"Pharmacie inconnue");
+  s.json({pharmacy:p,
+    users:await one("SELECT id,name,email,role,active FROM users WHERE pharmacy_id=$1 ORDER BY id"),
+    sales:await one("SELECT s.id,s.total,s.payment_method,s.discount_pct,s.created_at,u.name AS cashier FROM sales s JOIN users u ON u.id=s.user_id WHERE s.pharmacy_id=$1 ORDER BY s.id DESC LIMIT 30"),
+    low:await one("SELECT p.name,p.min_stock,COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)::int AS stock FROM products p LEFT JOIN lots l ON l.product_id=p.id WHERE p.pharmacy_id=$1 AND p.active GROUP BY p.id HAVING COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)<=p.min_stock"),
+    expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry"),
+    sessions:await one("SELECT c.id,u.name AS cashier,c.opened_at,c.closed_at,c.opening_float,c.expected,c.counted FROM cash_sessions c JOIN users u ON u.id=c.user_id WHERE c.pharmacy_id=$1 ORDER BY c.id DESC LIMIT 10"),
+    audit:await one("SELECT a.id,a.action,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 30")})}));
+r.patch("/admin/users/:id",sa,w(async(q,s)=>{const x=(await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[!!q.body.active,q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
+  await audit(null,ADM(q,x.pharmacy_id),"ADMIN_USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
+r.post("/admin/users/:id/password",sa,w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
+  const x=(await pool.query("UPDATE users SET pass_hash=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[await bcrypt.hash(q.body.password,12),q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
+  await audit(null,ADM(q,x.pharmacy_id),"ADMIN_PASSWORD_RESET","user",{id:+q.params.id});s.json({ok:true})}));
+r.get("/admin/sales",sa,w(async(q,s)=>s.json((await pool.query("SELECT s.id,s.total,s.subtotal,s.discount_pct,s.payment_method,s.created_at,p.id AS pharmacy_id,p.name AS pharmacy,p.rate,u.name AS cashier,(SELECT json_agg(json_build_object('product',pr.name,'qty',i.qty,'price',i.price)) FROM sale_items i JOIN products pr ON pr.id=i.product_id WHERE i.sale_id=s.id) AS items FROM sales s JOIN pharmacies p ON p.id=s.pharmacy_id JOIN users u ON u.id=s.user_id WHERE ($1::int IS NULL OR s.pharmacy_id=$1) ORDER BY s.id DESC LIMIT 200",[PF(q)])).rows)));
+r.get("/admin/audit",sa,w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.detail,a.created_at,p.name AS pharmacy,p.rate,u.name AS user FROM audit_log a LEFT JOIN pharmacies p ON p.id=a.pharmacy_id LEFT JOIN users u ON u.id=a.user_id WHERE ($1::int IS NULL OR a.pharmacy_id=$1) ORDER BY a.id DESC LIMIT 200",[PF(q)])).rows)));
 module.exports=r;

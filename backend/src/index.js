@@ -5,6 +5,20 @@ app.get("/api/health",(q,s)=>s.json({ok:true}));
 app.use("/api",require("./routes"));
 app.use((e,q,s,n)=>{const st=e.status||(e.code==="23505"?409:500);if(st===500)console.error(e);
   s.status(st).json({error:st===500?"Erreur du serveur":(e.status?e.message:"Existe déjà")})});
-// Migration légère : ajoute le taux de change aux bases créées avant cette fonction
-require("./lib").pool.query("ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS rate numeric(12,2) NOT NULL DEFAULT 2350 CHECK(rate>0)")
-  .catch(e=>console.error("migration rate",e)).finally(()=>app.listen(4000,()=>console.log("MiPro API on :4000")));
+// Migration légère (idempotente) : bases créées avant le taux de change, la suspension et le super administrateur
+const lib=require("./lib");
+const MIGRATE=`
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS rate numeric(12,2) NOT NULL DEFAULT 2350 CHECK(rate>0);
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+ALTER TABLE users ALTER COLUMN pharmacy_id DROP NOT NULL;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN('superadmin','admin','pharmacist','cashier','stock_manager','accountant'));`;
+// Crée le super administrateur au démarrage à partir de SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD (une seule fois)
+const seed=async()=>{const e=(process.env.SUPERADMIN_EMAIL||"").trim().toLowerCase(),p=process.env.SUPERADMIN_PASSWORD||"";
+  if(!e||!p)return console.warn("SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD non définis : aucun super administrateur créé");
+  if(p.length<8)return console.warn("SUPERADMIN_PASSWORD doit contenir au moins 8 caractères");
+  const x=(await lib.pool.query("SELECT role FROM users WHERE email=$1",[e])).rows[0];
+  if(x)return x.role!=="superadmin"&&console.warn("SUPERADMIN_EMAIL est déjà utilisé par un autre compte : choisissez un autre e-mail");
+  await lib.pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES(NULL,$1,$2,$3,'superadmin')",[process.env.SUPERADMIN_NAME||"Super administrateur",e,await require("bcryptjs").hash(p,12)]);
+  console.log("Super administrateur créé :",e)};
+lib.pool.query(MIGRATE).then(seed).catch(e=>console.error("migration",e)).finally(()=>app.listen(4000,()=>console.log("MiPro API on :4000")));

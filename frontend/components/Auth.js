@@ -8,7 +8,7 @@ export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState(
   if(!st)return null;
   return <div className="auth"><div className="card">
     {st.pharmacy?.logo&&<img className="logo" src={st.pharmacy.logo} alt=""/>}
-    <h2>{st.setup?"Configurez votre pharmacie":st.pharmacy.name}</h2>
+    <h2>{st.setup?"Configurez votre pharmacie":(st.pharmacy?.name||"MiPro-PHARMA")}</h2>
     {st.setup&&<><p className="mu">Ces informations apparaissent dans le menu et sur les reçus. Vous pourrez les modifier plus tard dans les Paramètres.</p>
       <input placeholder="Nom de la pharmacie" {...set("name")}/><input placeholder="Adresse" {...set("address")}/>
       <p className="mu">Logo (facultatif)</p><input type="file" accept="image/png,image/jpeg" onChange={x=>x.target.files[0]&&shrinkLogo(x.target.files[0],setLogo)}/>

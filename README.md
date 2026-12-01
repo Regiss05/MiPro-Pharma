@@ -23,8 +23,21 @@ Les prix sont enregistrés en dollars (USD). Chaque montant s'affiche aussi en f
 par défaut 1 $ = 2 350 FC. L'administrateur le modifie dans Paramètres. Les bases existantes reçoivent la colonne `rate`
 automatiquement au démarrage du backend (voir `backend/db/migration_rate.sql`).
 
+## Super administrateur
+Compte de la plateforme, au-dessus des pharmacies. Il voit toutes les pharmacies, leurs ventes, transactions, caisses, stocks et journaux d'audit,
+crée des pharmacies (avec leur administrateur), les suspend ou les réactive, change leur taux de change, désactive un utilisateur ou réinitialise son mot de passe.
+Une pharmacie suspendue ne peut plus se connecter (les sessions en cours sont aussi refusées).
+
+Ajoutez dans `.env` puis relancez `docker compose up -d --build` : le compte est créé une seule fois au démarrage.
+```
+SUPERADMIN_EMAIL=vous@exemple.com
+SUPERADMIN_PASSWORD=un-mot-de-passe-solide-8+
+SUPERADMIN_NAME=Votre nom        # facultatif
+```
+Les actions du super administrateur apparaissent dans le journal d'audit de la pharmacie concernée. Un administrateur de pharmacie ne peut ni créer de super administrateur ni accéder à ces écrans.
+
 ## Rôles
-admin (administrateur), pharmacist (pharmacien), cashier (caissier), stock_manager (gestionnaire de stock), accountant (comptable). Les permissions sont dans `PERMS` de `backend/src/lib.js`.
+superadmin (plateforme), admin (administrateur), pharmacist (pharmacien), cashier (caissier), stock_manager (gestionnaire de stock), accountant (comptable). Les permissions sont dans `PERMS` de `backend/src/lib.js`.
 
 ## Notes de production
 - Placez TLS devant (certbot avec Nginx, ou un proxy Cloudflare/hébergeur) ; n'exposez que les ports 80/443.
