@@ -122,3 +122,11 @@ aside button:focus-visible{outline-color:#fff}
 .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
 .bar h2{margin:0}.bar .f{margin:0}
 .sa-tag{margin:0 8px 8px;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#000;background:#fff;border-radius:4px;padding:2px 8px;align-self:flex-start}
+/* factures, bons de livraison et rapports de rappel (A4) */
+.receipt.doc{max-width:900px}
+.doc h3{letter-spacing:.02em}
+@media print{
+  .receipt.doc{max-width:none!important}
+  .doc .row{border-bottom:1px solid #ccc}
+  .doc table th,.doc table td{border-bottom:1px solid #ccc}
+}

@@ -1,4 +1,5 @@
 const express=require("express"),helmet=require("helmet"),rate=require("express-rate-limit");
+const fs=require("fs"),path=require("path");
 const app=express();app.set("trust proxy",1);
 app.use(helmet(),express.json({limit:"1mb"}),rate({windowMs:60000,limit:300}));
 app.get("/api/health",(q,s)=>s.json({ok:true}));
@@ -21,4 +22,9 @@ const seed=async()=>{const e=(process.env.SUPERADMIN_EMAIL||"").trim().toLowerCa
   if(x)return x.role!=="superadmin"&&console.warn("SUPERADMIN_EMAIL est déjà utilisé par un autre compte : choisissez un autre e-mail");
   await lib.pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES(NULL,$1,$2,$3,'superadmin')",[process.env.SUPERADMIN_NAME||"Super administrateur",e,await require("bcryptjs").hash(p,12)]);
   console.log("Super administrateur créé :",e)};
-lib.pool.query(MIGRATE).then(seed).catch(e=>console.error("migration",e)).finally(()=>app.listen(4000,()=>console.log("MiPro API on :4000")));
+// Base de données vide (hors Docker) : applique db/schema.sql une seule fois
+const ensureSchema=async()=>{const r=await lib.pool.query("SELECT to_regclass('public.pharmacies') AS t");
+  if(r.rows[0].t)return;const f=path.join(__dirname,"..","db","schema.sql");
+  if(!fs.existsSync(f))throw new Error("Table pharmacies absente et db/schema.sql introuvable");
+  await lib.pool.query(fs.readFileSync(f,"utf8"));console.log("Schéma initial créé (db/schema.sql)")};
+ensureSchema().then(()=>lib.pool.query(MIGRATE)).then(()=>lib.pool.query(fs.readFileSync(path.join(__dirname,"migrations","depot.sql"),"utf8"))).then(seed).catch(e=>console.error("migration",e)).finally(()=>app.listen(4000,()=>console.log("MiPro API on :4000")));

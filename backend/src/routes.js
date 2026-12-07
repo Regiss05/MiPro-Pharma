@@ -1,11 +1,12 @@
 const r=require("express").Router(),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken");
 const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
-const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance","credit"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
+const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
 const PH="SELECT name,address,logo,color,rate FROM pharmacies WHERE id=";
 const SAPH={name:"MiPro-PHARMA",address:"Super administration",logo:null,color:"#0a0a0a",rate:2350};
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
 // ---- public: first-run setup and login
-r.get("/auth/status",w(async(q,s)=>{const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount,one=(await pool.query("SELECT count(*) AS n FROM pharmacies")).rows[0].n===1;s.json({setup:!x,pharmacy:x&&one?(await pool.query(PH+"(SELECT min(id) FROM pharmacies)")).rows[0]:null})}));
+r.get("/auth/status",w(async(q,s)=>{// l'écran de connexion est neutre (MiPro-PHARMA) pour tout le monde ; la pharmacie ne s'affiche qu'après connexion
+  const x=(await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount;s.json({setup:!x,pharmacy:null})}));
 r.post("/auth/setup",w(async(q,s)=>{const b=q.body;if((await pool.query("SELECT 1 FROM users LIMIT 1")).rowCount)throw err(403,"Déjà configuré");
   if(!b.name||!b.address||!b.adminName||!b.email||!b.password||b.password.length<8||!logoOk(b.logo))throw err(400,"Saisissez le nom, l'adresse, votre nom, votre e-mail et un mot de passe d'au moins 8 caractères");
   await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,logo,color) VALUES($1,$2,$3,$4) RETURNING id",[b.name,b.address,b.logo||null,hex(b.color)])).rows[0].id;
@@ -19,6 +20,7 @@ r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLower
   await redis.del(k);await audit(null,{user:{ph:u.pharmacy_id,id:u.id},ip:q.ip},"LOGIN","user");
   s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
 r.use(auth);
+r.use(require("./depot"));
 r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?SAPH:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
 // ---- settings and users
 r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;const rate=+b.rate;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
@@ -31,11 +33,16 @@ r.post("/users",can("users"),w(async(q,s)=>{const b=q.body;if(!ROLES.includes(b.
 r.patch("/users/:id",can("users"),w(async(q,s)=>{await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND pharmacy_id=$3 AND id<>$4",[!!q.body.active,q.params.id,q.user.ph,q.user.id]);await audit(null,q,"USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
 // ---- catalogue
 r.get("/products",w(async(q,s)=>{const m=has(q.user.role,"margin"),{rows}=await pool.query("SELECT p.*,(SELECT COALESCE(sum(qty),0) FROM lots WHERE product_id=p.id AND status='available' AND expiry>=CURRENT_DATE)::int AS stock FROM products p WHERE pharmacy_id=$1 AND active ORDER BY name",[q.user.ph]);s.json(rows.map(p=>m?p:{...p,cost:undefined}))}));
-r.post("/products",can("product_write"),w(async(q,s)=>{const b=q.body;if(!b.name||!(+b.price>=0)||!(+b.cost>=0))throw err(400,"Saisissez un nom, un prix et un coût");
-  const p=(await pool.query("INSERT INTO products(pharmacy_id,name,form,category,barcode,cost,price,min_stock,rx) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",[q.user.ph,b.name,b.form||null,b.category||null,b.barcode||null,+b.cost,+b.price,+b.minStock||0,!!b.rx])).rows[0];
+r.post("/products",can("product_write"),w(async(q,s)=>{const b=q.body,pack=b.packSize===undefined||b.packSize===""?1:+b.packSize,ws=b.wholesalePrice===undefined||b.wholesalePrice===""||b.wholesalePrice===null?null:+b.wholesalePrice;
+  if(!b.name||!(+b.price>=0)||!(+b.cost>=0))throw err(400,"Saisissez un nom, un prix et un coût");if(!Number.isInteger(pack)||pack<1||(ws!==null&&!(ws>=0)))throw err(400,"Conditionnement ou prix de gros invalide");
+  const p=(await pool.query("INSERT INTO products(pharmacy_id,name,form,category,barcode,cost,price,min_stock,rx,pack_size,wholesale_price) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id",[q.user.ph,b.name,b.form||null,b.category||null,b.barcode||null,+b.cost,+b.price,+b.minStock||0,!!b.rx,pack,ws])).rows[0];
   await audit(null,q,"PRODUCT_CREATED","product",{id:p.id,name:b.name});s.status(201).json(p)}));
 r.patch("/products/:id/price",can("product_write"),w(async(q,s)=>{await tx(async c=>{const o=(await c.query("SELECT price FROM products WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE",[q.params.id,q.user.ph])).rows[0];if(!o||!(+q.body.price>=0))throw err(400,"Prix invalide");
   await c.query("UPDATE products SET price=$1 WHERE id=$2",[+q.body.price,q.params.id]);await audit(c,q,"PRICE_CHANGED","product",{id:+q.params.id,old:o.price,new:+q.body.price})});s.json({ok:true})}));
+r.patch("/products/:id/wholesale",can("product_write"),w(async(q,s)=>{const pack=+q.body.packSize,ws=q.body.wholesalePrice===""||q.body.wholesalePrice===null||q.body.wholesalePrice===undefined?null:+q.body.wholesalePrice;
+  if(!Number.isInteger(pack)||pack<1||(ws!==null&&!(ws>=0)))throw err(400,"Conditionnement ou prix de gros invalide");
+  await tx(async c=>{const o=(await c.query("SELECT pack_size,wholesale_price FROM products WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE",[q.params.id,q.user.ph])).rows[0];if(!o)throw err(404,"Produit inconnu");
+    await c.query("UPDATE products SET pack_size=$1,wholesale_price=$2 WHERE id=$3",[pack,ws,q.params.id]);await audit(c,q,"WHOLESALE_PRICE","product",{id:+q.params.id,packSize:pack,wholesalePrice:{old:o.wholesale_price,new:ws}})});s.json({ok:true})}));
 // ---- stock
 r.get("/lots",can("stock_read"),w(async(q,s)=>s.json((await pool.query("SELECT l.*,p.name AS product,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 ORDER BY l.expiry",[q.user.ph])).rows)));
 r.get("/stock/movements",can("stock_read"),w(async(q,s)=>s.json((await pool.query("SELECT m.*,p.name AS product,l.lot_no FROM stock_movements m JOIN products p ON p.id=m.product_id LEFT JOIN lots l ON l.id=m.lot_id WHERE m.pharmacy_id=$1 ORDER BY m.id DESC LIMIT 50",[q.user.ph])).rows)));
