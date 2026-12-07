@@ -13,6 +13,7 @@ const KpiSum=({label,rows,k})=><Kpi label={label} main={money(sum(rows,k))} sub=
 const KpiAt=({label,n,rate})=><Kpi label={label} main={money(n)} sub={fcAt(n,rate)}/>;
 const Badge=({on})=><span className={"badge "+(on?"on":"off")}>{on?"Active":"Suspendue"}</span>;
 const Two=({v,rate})=>v==null?"—":<>{money(v)}<div className="mu">{fcAt(v,rate)}</div></>;
+const net=p=>(+p.cash_now||0)+(+p.receivables||0)-(+p.payables||0);
 const days=s=>s?dt(s):"Aucune";
 
 function Detail({id,back}){
@@ -34,11 +35,24 @@ function Detail({id,back}){
       <KpiAt label="Marge brute totale" n={p.profit_total} rate={R}/>
       <KpiAt label="Valeur du stock (coût)" n={p.stock_value} rate={R}/>
       <Kpi label="Produits actifs" main={p.products}/><Kpi label="Utilisateurs actifs" main={p.users}/></div>
+    <div className="card"><h3>Solde</h3>
+      <div className="kpis">
+        <KpiAt label="Espèces en caisse (sessions ouvertes)" n={p.cash_now} rate={R}/>
+        <KpiAt label={`Créances clients (dont en retard : ${money(p.receivables_overdue)})`} n={p.receivables} rate={R}/>
+        <KpiAt label="Dettes fournisseurs" n={p.payables} rate={R}/>
+        <KpiAt label="Solde net (caisse + créances − dettes)" n={net(p)} rate={R}/>
+        <KpiAt label="Ventes en gros (factures)" n={p.wholesale_total} rate={R}/>
+        <KpiAt label="Dépenses totales" n={p.expenses_total} rate={R}/></div></div>
     <div className="card"><h3>Taux de change</h3><div className="f"><label>1 $ = <input type="number" min="1" step="any" style={{width:110}} value={rt} onChange={e=>setRate(e.target.value)}/> FC</label>
       <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies/"+id,{method:"PATCH",body:{rate:+rt}});setRate(null);load()},"Taux enregistré")}>Enregistrer</button></div></div>
     <div className="card"><h3>Personnel</h3><Tbl head={["Nom","E-mail","Rôle","Statut","Actions"]} rows={d.users.map(u=>[u.name,u.email,tr(ROLE,u.role),u.active?"Actif":"Désactivé",
       <span className="f" style={{margin:0}}><button className="btn g sm" onClick={()=>toggleUser(u)}>{u.active?"Désactiver":"Activer"}</button><button className="btn g sm" onClick={()=>pw(u)}>Nouveau mot de passe</button></span>])}/></div>
     <div className="card"><h3>Dernières ventes</h3>{d.sales.length?<Tbl head={["Facture","Date","Caissier","Paiement","Remise","Total"]} rows={d.sales.map(x=>["S-"+x.id,dt(x.created_at),x.cashier,tr(PAY,x.payment_method),+x.discount_pct?x.discount_pct+" %":"—",<Two v={x.total} rate={R}/>])}/>:<p className="mu">Aucune vente.</p>}</div>
+    <div className="card"><h3>Ventes par mode de paiement</h3>{d.by_method.length?<Tbl head={["Mode","Ventes","Total"]} rows={d.by_method.map(x=>[tr(PAY,x.payment_method),x.n,<Two v={x.total} rate={R}/>])}/>:<p className="mu">Aucune vente.</p>}</div>
+    <div className="card"><h3>Clients et soldes (vente en gros)</h3>{d.customers.length?<Tbl head={["Client","Type","Limite de crédit","Solde dû","Dont en retard"]} rows={d.customers.map(c=>[c.name,c.type,<Two v={c.credit_limit} rate={R}/>,<Two v={c.balance} rate={R}/>,+c.overdue?<Two v={c.overdue} rate={R}/>:"—"])}/>:<p className="mu">Aucun client.</p>}</div>
+    <div className="card"><h3>Dernières factures de gros</h3>{d.invoices.length?<Tbl head={["N°","Date","Client","Statut","Échéance","Total","Payé","Reste"]} rows={d.invoices.map(i=>["F-"+i.number,dt(i.created_at),i.customer,i.status==="cancelled"?"Annulée":"Émise",i.due_date,<Two v={i.total} rate={R}/>,<Two v={i.paid} rate={R}/>,i.status==="cancelled"?"—":<Two v={Math.max(0,i.total-i.credited-i.paid)} rate={R}/>])}/>:<p className="mu">Aucune facture.</p>}</div>
+    <div className="card"><h3>Dettes fournisseurs à payer</h3>{d.supplier_debts.length?<Tbl head={["Fournisseur","Facture","Échéance","Total","Payé","Reste à payer"]} rows={d.supplier_debts.map(x=>[x.supplier,x.invoice_no,<>{x.due_date}{x.overdue&&<div className="mu">En retard</div>}</>,<Two v={x.total} rate={R}/>,<Two v={x.paid} rate={R}/>,<Two v={x.outstanding} rate={R}/>])}/>:<p className="mu">Aucune dette fournisseur.</p>}</div>
+    <div className="card"><h3>Dépenses récentes</h3>{d.expenses.length?<Tbl head={["Date","Catégorie","Note","Saisi par","Montant"]} rows={d.expenses.map(x=>[x.spent_on,x.category,x.note||"—",x.user,<Two v={x.amount} rate={R}/>])}/>:<p className="mu">Aucune dépense.</p>}</div>
     <div className="two"><div className="card"><h3>À réapprovisionner</h3>{d.low.map(x=><div className="row" key={x.name}><span>{x.name}</span><span>{x.stock} restant(s), min {x.min_stock}</span></div>)}{!d.low.length&&<p className="mu">Tous les produits sont au-dessus de leur minimum.</p>}</div>
       <div className="card"><h3>Suivi des péremptions</h3>{d.expiring.map(l=><div className="row" key={l.lot_no+l.name}><span>{l.name} <span className="mu">lot {l.lot_no}, {l.qty} unités</span></span><b>{l.days_left<0?"Expiré":l.days_left+" jours"}</b></div>)}{!d.expiring.length&&<p className="mu">Aucun lot n'expire dans les 30 jours.</p>}</div></div>
     <div className="card"><h3>Sessions de caisse</h3>{d.sessions.length?<Tbl head={["Ouverture","Caissier","Statut","Fonds initial","Attendu","Compté"]} rows={d.sessions.map(c=>[dt(c.opened_at),c.cashier,c.closed_at?"Clôturée":"Ouverte",<Two v={c.opening_float} rate={R}/>,<Two v={c.expected} rate={R}/>,<Two v={c.counted} rate={R}/>])}/>:<p className="mu">Aucune session.</p>}</div>
@@ -54,13 +68,15 @@ function Pharmacies(){
     <div className="kpis"><Kpi label="Pharmacies actives" main={rows.filter(p=>p.active).length+" / "+rows.length}/>
       <KpiSum label="Ventes aujourd'hui" rows={rows} k="sales_today"/><Kpi label="Nombre de ventes aujourd'hui" main={sum(rows,"count_today")}/>
       <KpiSum label="Ventes totales" rows={rows} k="sales_total"/><KpiSum label="Marge brute totale" rows={rows} k="profit_total"/>
-      <KpiSum label="Valeur du stock (coût)" rows={rows} k="stock_value"/><Kpi label="Utilisateurs actifs" main={sum(rows,"users")}/></div>
+      <KpiSum label="Valeur du stock (coût)" rows={rows} k="stock_value"/><Kpi label="Utilisateurs actifs" main={sum(rows,"users")}/>
+      <KpiSum label="Espèces en caisse" rows={rows} k="cash_now"/><KpiSum label="Créances clients" rows={rows} k="receivables"/><KpiSum label="Dettes fournisseurs" rows={rows} k="payables"/></div>
     <div className="card"><h3>Toutes les pharmacies</h3>{ps&&!rows.length&&<p className="mu">Aucune pharmacie. Créez la première ci-dessous.</p>}
-      {rows.length>0&&<Tbl head={["Pharmacie","Statut","Aujourd'hui","Ventes totales","Stock (coût)","Dernière vente","Actions"]} rows={rows.map(p=>[
+      {rows.length>0&&<Tbl head={["Pharmacie","Statut","Aujourd'hui","Ventes totales","Stock (coût)","Solde","Dernière vente","Actions"]} rows={rows.map(p=>[
         <><b>{p.name}</b><div className="mu">{p.address}</div></>,<Badge on={p.active}/>,
         <><Two v={p.sales_today} rate={p.rate}/><div className="mu">{p.count_today} vente(s)</div></>,
         <><Two v={p.sales_total} rate={p.rate}/><div className="mu">{p.sales_count} vente(s)</div></>,
-        <Two v={p.stock_value} rate={p.rate}/>,days(p.last_sale),
+        <Two v={p.stock_value} rate={p.rate}/>,
+        <><Two v={net(p)} rate={p.rate}/><div className="mu">Caisse {money(p.cash_now)} · Créances {money(p.receivables)} · Dettes {money(p.payables)}</div></>,days(p.last_sale),
         <span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>setSel(p.id)}>Détails</button><button className="btn g sm" onClick={()=>toggle(p)}>{p.active?"Suspendre":"Réactiver"}</button></span>])}/>}
       <Msg m={m}/></div>
     <div className="card"><h3>Nouvelle pharmacie</h3><p className="mu">Crée la pharmacie et son compte administrateur. L'administrateur pourra ensuite ajouter son personnel.</p>

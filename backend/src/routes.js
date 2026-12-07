@@ -111,6 +111,14 @@ const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.rate,p.active,p.created_at,"+
   "(SELECT COALESCE(sum(si.qty*(si.price-si.cost)),0) FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.pharmacy_id=p.id) AS profit_total,"+
   "(SELECT COALESCE(sum(l.qty*pr.cost),0) FROM lots l JOIN products pr ON pr.id=l.product_id WHERE l.pharmacy_id=p.id AND l.status='available' AND l.expiry>=CURRENT_DATE) AS stock_value,"+
   "(SELECT count(*) FROM products WHERE pharmacy_id=p.id AND active) AS products,"+
+  // Solde : espèces en caisse (sessions ouvertes), créances clients (gros), dettes fournisseurs, dépenses
+  "(SELECT COALESCE(sum(c.opening_float+COALESCE((SELECT sum(total) FROM sales WHERE session_id=c.id AND payment_method='cash'),0)+COALESCE((SELECT sum(amount) FROM cash_movements WHERE session_id=c.id AND type='deposit'),0)-COALESCE((SELECT sum(amount) FROM cash_movements WHERE session_id=c.id AND type='payout'),0)),0) FROM cash_sessions c WHERE c.pharmacy_id=p.id AND c.closed_at IS NULL) AS cash_now,"+
+  "(SELECT COALESCE(sum(GREATEST(0,i.total-i.credited-i.paid)),0) FROM invoices i WHERE i.pharmacy_id=p.id AND i.status='issued') AS receivables,"+
+  "(SELECT COALESCE(sum(GREATEST(0,i.total-i.credited-i.paid)),0) FROM invoices i WHERE i.pharmacy_id=p.id AND i.status='issued' AND i.due_date<CURRENT_DATE) AS receivables_overdue,"+
+  "(SELECT COALESCE(sum(total-paid),0) FROM supplier_invoices WHERE pharmacy_id=p.id) AS payables,"+
+  "(SELECT COALESCE(sum(total),0) FROM invoices WHERE pharmacy_id=p.id AND status='issued') AS wholesale_total,"+
+  "(SELECT COALESCE(sum(amount),0) FROM expenses WHERE pharmacy_id=p.id) AS expenses_total,"+
+  "(SELECT count(*) FROM customers WHERE pharmacy_id=p.id AND active) AS customers,"+
   "(SELECT max(created_at) FROM sales WHERE pharmacy_id=p.id) AS last_sale FROM pharmacies p";
 r.get("/admin/pharmacies",sa,w(async(q,s)=>s.json((await pool.query(PSTAT+" ORDER BY p.name")).rows)));
 r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||2350);
@@ -131,6 +139,11 @@ r.get("/admin/pharmacies/:id",sa,w(async(q,s)=>{const id=+q.params.id,one=async 
     sales:await one("SELECT s.id,s.total,s.payment_method,s.discount_pct,s.created_at,u.name AS cashier FROM sales s JOIN users u ON u.id=s.user_id WHERE s.pharmacy_id=$1 ORDER BY s.id DESC LIMIT 30"),
     low:await one("SELECT p.name,p.min_stock,COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)::int AS stock FROM products p LEFT JOIN lots l ON l.product_id=p.id WHERE p.pharmacy_id=$1 AND p.active GROUP BY p.id HAVING COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)<=p.min_stock"),
     expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry"),
+    customers:await one("SELECT c.id,c.name,c.type,c.credit_limit,COALESCE((SELECT sum(GREATEST(0,i.total-i.credited-i.paid)) FROM invoices i WHERE i.customer_id=c.id AND i.status='issued'),0) AS balance,COALESCE((SELECT sum(GREATEST(0,i.total-i.credited-i.paid)) FROM invoices i WHERE i.customer_id=c.id AND i.status='issued' AND i.due_date<CURRENT_DATE),0) AS overdue FROM customers c WHERE c.pharmacy_id=$1 AND c.active ORDER BY balance DESC, c.name"),
+    invoices:await one("SELECT i.id,i.number,i.status,i.total,i.paid,i.credited,i.due_date::text AS due_date,i.created_at,c.name AS customer FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.pharmacy_id=$1 ORDER BY i.id DESC LIMIT 30"),
+    supplier_debts:await one("SELECT i.id,i.invoice_no,i.total,i.paid,i.total-i.paid AS outstanding,i.due_date::text AS due_date,(i.due_date<CURRENT_DATE) AS overdue,s.name AS supplier FROM supplier_invoices i JOIN suppliers s ON s.id=i.supplier_id WHERE i.pharmacy_id=$1 AND i.total>i.paid ORDER BY i.due_date"),
+    expenses:await one("SELECT e.id,e.category,e.amount,e.note,e.spent_on::text AS spent_on,u.name AS user FROM expenses e JOIN users u ON u.id=e.user_id WHERE e.pharmacy_id=$1 ORDER BY e.spent_on DESC,e.id DESC LIMIT 20"),
+    by_method:await one("SELECT payment_method,count(*)::int AS n,sum(total) AS total FROM sales WHERE pharmacy_id=$1 GROUP BY 1 ORDER BY 3 DESC"),
     sessions:await one("SELECT c.id,u.name AS cashier,c.opened_at,c.closed_at,c.opening_float,c.expected,c.counted FROM cash_sessions c JOIN users u ON u.id=c.user_id WHERE c.pharmacy_id=$1 ORDER BY c.id DESC LIMIT 10"),
     audit:await one("SELECT a.id,a.action,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 30")})}));
 r.patch("/admin/users/:id",sa,w(async(q,s)=>{const x=(await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[!!q.body.active,q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
