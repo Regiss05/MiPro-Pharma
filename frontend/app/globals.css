@@ -1,12 +1,41 @@
-/* MiPro-PHARMA — theme: charcoal, sand and electric blue */
-:root{
-  /* Charcoal / Sand / Electric blue */
-  --bg:#ece3d0;--sf:#f8f3e8;--tx:#1d2025;--mu:#6e6556;--bd:#ddd1b8;--bd2:#c6b998;
-  --ink:#1d2025;--on-ink:#f8f3e8;--hover:#f0e8d6;
-  --ac:#1a4dff;--ac-h:#0f38d4;--on-ac:#fff;--ac-soft:rgba(26,77,255,.16);
-  --sb:#1d2025;--sb-tx:#a9aeb6;--sb-hover:#2a2e35;--sb-on:#1a4dff;--sb-on-tx:#fff;
-  --er:#b8281d;--ok:#1a4dff;
-  --r:10px;--sh:0 1px 2px rgba(29,32,37,.06),0 1px 1px rgba(29,32,37,.04);
+/* MiPro-PHARMA — 5 thèmes : teal (défaut), blue, green, indigo, black (noir).
+   Le choix de l'utilisateur est enregistré dans le navigateur (components/ThemePicker.js). */
+:root{color-scheme:light;--r:10px;--sh:0 1px 2px rgba(0,0,0,.05),0 1px 1px rgba(0,0,0,.03)}
+:root,[data-theme="teal"]{
+  --bg:#f3f6f6;--sf:#ffffff;--tx:#14282b;--mu:#5d7275;--bd:#dde6e7;--bd2:#c3d1d3;
+  --ink:#14282b;--on-ink:#fff;--hover:#eaf1f1;
+  --ac:#0e8a7d;--ac-h:#0a6f65;--on-ac:#fff;--ac-soft:#0e8a7d2e;
+  --sb:#0f2a2d;--sb-tx:#9db8bb;--sb-hover:#173a3e;--sb-on:#0e8a7d;--sb-on-tx:#fff;
+  --er:#c0261c;--ok:#0e8a7d;
+}
+[data-theme="blue"]{
+  --bg:#f4f7fb;--sf:#ffffff;--tx:#0f1b2d;--mu:#5b6b82;--bd:#e0e7f1;--bd2:#c7d3e4;
+  --ink:#0f1b2d;--on-ink:#fff;--hover:#eaf0f8;
+  --ac:#1769e0;--ac-h:#0f52b8;--on-ac:#fff;--ac-soft:#1769e02e;
+  --sb:#0f1b2d;--sb-tx:#9fb0c8;--sb-hover:#18283f;--sb-on:#1769e0;--sb-on-tx:#fff;
+  --er:#c0261c;--ok:#1769e0;
+}
+[data-theme="green"]{
+  --bg:#f5f7f4;--sf:#ffffff;--tx:#16231a;--mu:#5f7064;--bd:#e1e8e0;--bd2:#c8d4c6;
+  --ink:#16231a;--on-ink:#fff;--hover:#ecf2ea;
+  --ac:#17a05d;--ac-h:#118049;--on-ac:#fff;--ac-soft:#17a05d2e;
+  --sb:#12261a;--sb-tx:#9fb8a6;--sb-hover:#1b3a27;--sb-on:#17a05d;--sb-on-tx:#fff;
+  --er:#c0261c;--ok:#17a05d;
+}
+[data-theme="indigo"]{
+  --bg:#f5f5f7;--sf:#ffffff;--tx:#1b1b26;--mu:#6b6b7d;--bd:#e4e4ec;--bd2:#cdcddb;
+  --ink:#1b1b26;--on-ink:#fff;--hover:#eeeef5;
+  --ac:#5b4bdb;--ac-h:#4637b8;--on-ac:#fff;--ac-soft:#5b4bdb2e;
+  --sb:#1b1b26;--sb-tx:#a6a6bb;--sb-hover:#2a2a3a;--sb-on:#5b4bdb;--sb-on-tx:#fff;
+  --er:#c0261c;--ok:#5b4bdb;
+}
+[data-theme="black"]{
+  color-scheme:dark;
+  --bg:#0b0b0c;--sf:#151517;--tx:#ececee;--mu:#9a9aa3;--bd:#26262b;--bd2:#383840;
+  --ink:#ececee;--on-ink:#0b0b0c;--hover:#1d1d21;
+  --ac:#2f6bff;--ac-h:#4f82ff;--on-ac:#fff;--ac-soft:#2f6bff40;
+  --sb:#000;--sb-tx:#9a9aa3;--sb-hover:#17171a;--sb-on:#2f6bff;--sb-on-tx:#fff;
+  --er:#ff6b5f;--ok:#4f82ff;--sh:0 1px 2px rgba(0,0,0,.6);
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -18,11 +47,11 @@ body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Inter,-apple-sy
 aside{width:236px;background:var(--sb);color:var(--sb-tx);padding:20px 12px;flex:none;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;overflow-y:auto}
 aside .logo{width:44px;height:44px;margin:0 8px 10px;border-radius:10px}
 aside h1{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:0 8px;color:#fff;line-height:1.25}
-aside small{margin:2px 8px 18px;color:#8d929b;font-size:12px;line-height:1.4}
+aside small{margin:2px 8px 18px;color:var(--sb-tx);opacity:.8;font-size:12px;line-height:1.4}
 aside button{background:none;border:0;color:inherit;text-align:left;padding:9px 12px;border-radius:8px;font:inherit;font-weight:500;cursor:pointer;transition:background .12s,color .12s}
 aside button:hover{background:var(--sb-hover);color:#fff}
 aside button.on{background:var(--sb-on);color:var(--sb-on-tx);font-weight:600}
-aside button:last-child{border-top:1px solid #343941;border-radius:0 0 8px 8px;padding-top:13px;margin-top:auto;font-size:13px;color:#9aa0a8}
+aside button:last-child{border-top:1px solid rgba(255,255,255,.12);border-radius:0 0 8px 8px;padding-top:13px;margin-top:auto;font-size:13px;color:var(--sb-tx)}
 aside button:last-child:hover{background:none;color:#fff}
 .logo{width:36px;height:36px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--bd)}
 main{flex:1;min-width:0;padding:32px 36px 48px;max-width:1280px}
@@ -51,7 +80,7 @@ tbody tr{transition:background .1s}tbody tr:hover{background:var(--hover)}tbody 
 
 /* forms */
 input,select{font:inherit;color:var(--tx);background:var(--sf);border:1px solid var(--bd2);border-radius:8px;padding:8px 11px;max-width:100%;outline:none;transition:border-color .12s,box-shadow .12s}
-input::placeholder{color:#9b9282}
+input::placeholder{color:var(--mu);opacity:.7}
 input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--ac-soft)}
 input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:var(--ac);vertical-align:-3px;margin-right:4px}
 input[type=color]{padding:2px;width:44px;height:36px;cursor:pointer}
@@ -77,7 +106,7 @@ aside button:focus-visible{outline-color:#fff}
 .card p{margin:8px 0 0}
 
 /* sign in / setup */
-.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--ink)}
+.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--sb)}
 .auth .card{width:100%;max-width:420px;padding:32px;border:0;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5);margin:0}
 .auth .logo{width:56px;height:56px;margin-bottom:14px}
 .auth h2{font-size:24px;margin:0 0 20px}
@@ -131,4 +160,25 @@ aside button:focus-visible{outline-color:#fff}
   .receipt.doc{max-width:none!important}
   .doc .row{border-bottom:1px solid #ccc}
   .doc table th,.doc table td{border-bottom:1px solid #ccc}
+}
+
+
+/* sélecteur de thème */
+.themes{display:flex;align-items:center;gap:8px;margin:14px 8px 6px}
+.themes>span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sb-tx);margin-right:2px}
+aside .themes button.sw,.themes button.sw{width:22px;height:22px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:var(--c);cursor:pointer;flex:none}
+aside .themes button.sw:hover,.themes button.sw:hover{background:var(--c);transform:scale(1.12)}
+aside .themes button.sw.on,.themes button.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--c)}
+.auth .themes{justify-content:center;margin:18px 0 0}
+.auth .themes>span{color:var(--mu)}
+.auth .themes button.sw{border-color:var(--bd2)}
+.auth .themes button.sw.on{border-color:var(--sf);box-shadow:0 0 0 2px var(--c)}
+@media(max-width:900px){aside .themes{display:none}}
+
+[data-theme="black"] .auth .card{border:1px solid var(--bd2)}
+[data-theme="black"] .btn:hover{color:#fff}
+/* impression : toujours noir sur blanc, quel que soit le thème */
+@media print{
+  .receipt,.receipt *{background:#fff!important;color:#000!important;border-color:#999!important}
+  .receipt .rt{border-top-color:#000!important}
 }

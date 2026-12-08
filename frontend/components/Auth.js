@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";import {api,applyBrand,shrinkLogo} from "../lib/api";
+import {useEffect,useState} from "react";import {api,applyBrand,shrinkLogo} from "../lib/api";import {ThemePicker} from "./ThemePicker";
 export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState({color:"#0a7a6a"}),[e,setE]=useState(""),[logo,setLogo]=useState("");
   useEffect(()=>{document.title="MiPro-PHARMA";api("/auth/status").then(s=>{setSt(s);if(s.pharmacy)applyBrand(s.pharmacy)})},[]);
   const set=k=>({value:f[k]||"",onChange:x=>setF({...f,[k]:x.target.value})});
@@ -15,4 +15,4 @@ export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState(
       <p className="mu">Logo (facultatif)</p><input type="file" accept="image/png,image/jpeg" onChange={x=>x.target.files[0]&&shrinkLogo(x.target.files[0],setLogo)}/>
       <p className="mu">Couleur de la marque</p><input type="color" {...set("color")}/><input placeholder="Votre nom (administrateur)" {...set("adminName")}/></>}
     <input type="email" placeholder="E-mail" {...set("email")}/><input type="password" placeholder={st.setup?"Mot de passe (8 caractères minimum)":"Mot de passe"} {...set("password")}/>
-    {e&&<p className="err">{e}</p>}<button className="btn" onClick={go}>{st.setup?"Créer la pharmacie":"Se connecter"}</button></div></div>}
+    {e&&<p className="err">{e}</p>}<button className="btn" onClick={go}>{st.setup?"Créer la pharmacie":"Se connecter"}</button><ThemePicker/></div></div>}
