@@ -11,6 +11,10 @@ const lib=require("./lib");
 const MIGRATE=`
 ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS rate numeric(12,2) NOT NULL DEFAULT 2350 CHECK(rate>0);
 ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS contact_email text;
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS city text;
+ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS tax_id text;
 ALTER TABLE users ALTER COLUMN pharmacy_id DROP NOT NULL;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN('superadmin','admin','pharmacist','cashier','stock_manager','accountant'));`;

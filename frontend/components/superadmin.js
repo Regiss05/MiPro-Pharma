@@ -1,6 +1,6 @@
 "use client";
 import {useState} from "react";
-import {api,money,fmtFc,fcAt,PAY,ROLE,ACT,tr} from "../lib/api";
+import {api,money,fmtFc,fcAt,PAY,ROLE,ACT,tr,shrinkLogo} from "../lib/api";
 import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";
 
 export const SA_NAV=[{k:"sa_ph",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",t:"Audit global",roles:["superadmin"]}];
@@ -14,10 +14,13 @@ const KpiAt=({label,n,rate})=><Kpi label={label} main={money(n)} sub={fcAt(n,rat
 const Badge=({on})=><span className={"badge "+(on?"on":"off")}>{on?"Active":"Suspendue"}</span>;
 const Two=({v,rate})=>v==null?"—":<>{money(v)}<div className="mu">{fcAt(v,rate)}</div></>;
 const net=p=>(+p.cash_now||0)+(+p.receivables||0)-(+p.payables||0);
+const Dash=v=>v||"—";
+const Logo=({src,name,size=44})=>src?<img className="logo" src={src} alt="" style={{width:size,height:size}}/>:<span className="logo" style={{width:size,height:size,display:"inline-flex",alignItems:"center",justifyContent:"center",fontWeight:700,color:"var(--mu)"}}>{(name||"?").trim().charAt(0).toUpperCase()}</span>;
+const Info=({k,v})=><div className="row"><span className="mu">{k}</span><span style={{textAlign:"right"}}>{v}</span></div>;
 const days=s=>s?dt(s):"Aucune";
 
 function Detail({id,back}){
-  const[d,load]=useLoad("/admin/pharmacies/"+id),[m,act]=useAct(),[rate,setRate]=useState(null);
+  const[d,load]=useLoad("/admin/pharmacies/"+id),[m,act]=useAct(),[rate,setRate]=useState(null),[ed,setEd]=useState(null);
   if(!d)return <><button className="btn g sm" onClick={back}>← Retour</button><p>Chargement…</p></>;
   const p=d.pharmacy,R=p.rate,rt=rate??p.rate;
   const toggle=()=>{if(p.active&&!window.confirm(`Suspendre « ${p.name} » ? Ses utilisateurs ne pourront plus se connecter.`))return;
@@ -29,6 +32,19 @@ function Detail({id,back}){
       <button className={"btn sm"+(p.active?" g":"")} onClick={toggle}>{p.active?"Suspendre la pharmacie":"Réactiver la pharmacie"}</button></div>
     <p className="mu" style={{marginTop:-8}}>{p.address} · créée le {new Date(p.created_at).toLocaleDateString("fr-FR")} · dernière vente : {days(p.last_sale)}</p>
     <Msg m={m}/>
+    <div className="card"><div className="bar" style={{marginBottom:8}}><h3 style={{margin:0}}>Informations de la pharmacie</h3>
+        {!ed&&<button className="btn g sm" onClick={()=>setEd({name:p.name,address:p.address,city:p.city||"",phone:p.phone||"",contact_email:p.contact_email||"",tax_id:p.tax_id||""})}>Modifier</button>}</div>
+      {ed?<>
+        <div className="f"><input placeholder="Nom" {...bind(ed,setEd,"name")}/><input placeholder="Adresse" {...bind(ed,setEd,"address")}/><input placeholder="Ville" {...bind(ed,setEd,"city")}/></div>
+        <div className="f"><input placeholder="Téléphone" {...bind(ed,setEd,"phone")}/><input type="email" placeholder="E-mail de la pharmacie" {...bind(ed,setEd,"contact_email")}/><input placeholder="N° d'identification (RCCM / impôt)" {...bind(ed,setEd,"tax_id")}/></div>
+        <div className="f"><label className="mu">Logo : <input type="file" accept="image/png,image/jpeg" onChange={e=>e.target.files[0]&&shrinkLogo(e.target.files[0],l=>setEd({...ed,logo:l}))}/></label>
+          {ed.logo&&<Logo src={ed.logo} name={ed.name} size={36}/>}
+          {p.logo&&ed.logo===undefined&&<button className="btn g sm" onClick={()=>setEd({...ed,logo:""})}>Retirer le logo</button>}</div>
+        <div className="f"><button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies/"+id,{method:"PATCH",body:ed});setEd(null);load()},"Informations enregistrées")}>Enregistrer</button><button className="btn g" onClick={()=>setEd(null)}>Annuler</button></div></>
+      :<div className="two" style={{gridTemplateColumns:"auto 1fr 1fr",gap:24,alignItems:"start"}}>
+        <Logo src={p.logo} name={p.name} size={72}/>
+        <div><Info k="Nom" v={p.name}/><Info k="Adresse" v={p.address}/><Info k="Ville" v={Dash(p.city)}/><Info k="Téléphone" v={Dash(p.phone)}/><Info k="E-mail de la pharmacie" v={Dash(p.contact_email)}/><Info k="N° d'identification" v={Dash(p.tax_id)}/></div>
+        <div><Info k="Administrateur" v={p.admin_name?<>{p.admin_name}<div className="mu">{p.admin_email}</div></>:"—"}/><Info k="Taux de change" v={"1 $ = "+p.rate+" FC"}/><Info k="Statut" v={<Badge on={p.active}/>}/><Info k="Créée le" v={new Date(p.created_at).toLocaleDateString("fr-FR")}/><Info k="Utilisateurs actifs" v={p.users}/><Info k="Identifiant" v={"#"+p.id}/></div></div>}</div>
     <div className="kpis">
       <KpiAt label={`Ventes du jour (${p.count_today} vente${p.count_today>1?"s":""})`} n={p.sales_today} rate={R}/>
       <KpiAt label={`Ventes totales (${p.sales_count})`} n={p.sales_total} rate={R}/>
@@ -72,7 +88,7 @@ function Pharmacies(){
       <KpiSum label="Espèces en caisse" rows={rows} k="cash_now"/><KpiSum label="Créances clients" rows={rows} k="receivables"/><KpiSum label="Dettes fournisseurs" rows={rows} k="payables"/></div>
     <div className="card"><h3>Toutes les pharmacies</h3>{ps&&!rows.length&&<p className="mu">Aucune pharmacie. Créez la première ci-dessous.</p>}
       {rows.length>0&&<Tbl head={["Pharmacie","Statut","Aujourd'hui","Ventes totales","Stock (coût)","Solde","Dernière vente","Actions"]} rows={rows.map(p=>[
-        <><b>{p.name}</b><div className="mu">{p.address}</div></>,<Badge on={p.active}/>,
+        <span className="f" style={{margin:0,flexWrap:"nowrap"}}><Logo src={p.logo} name={p.name} size={34}/><span><b>{p.name}</b><div className="mu">{[p.address,p.city].filter(Boolean).join(", ")}</div><div className="mu">{[p.phone,p.contact_email||p.admin_email].filter(Boolean).join(" · ")}</div></span></span>,<Badge on={p.active}/>,
         <><Two v={p.sales_today} rate={p.rate}/><div className="mu">{p.count_today} vente(s)</div></>,
         <><Two v={p.sales_total} rate={p.rate}/><div className="mu">{p.sales_count} vente(s)</div></>,
         <Two v={p.stock_value} rate={p.rate}/>,
@@ -82,6 +98,8 @@ function Pharmacies(){
     <div className="card"><h3>Nouvelle pharmacie</h3><p className="mu">Crée la pharmacie et son compte administrateur. L'administrateur pourra ensuite ajouter son personnel.</p>
       <div className="f"><input placeholder="Nom de la pharmacie" {...bind(f,setF,"name")}/><input placeholder="Adresse" {...bind(f,setF,"address")}/>
         <label>1 $ = <input type="number" min="1" step="any" style={{width:100}} {...bind(f,setF,"rate")}/> FC</label></div>
+      <div className="f"><input placeholder="Ville" {...bind(f,setF,"city")}/><input placeholder="Téléphone" {...bind(f,setF,"phone")}/><input type="email" placeholder="E-mail de la pharmacie (facultatif)" {...bind(f,setF,"contact_email")}/><input placeholder="N° d'identification (RCCM / impôt)" {...bind(f,setF,"tax_id")}/></div>
+      <div className="f"><label className="mu">Logo (facultatif) : <input type="file" accept="image/png,image/jpeg" onChange={e=>e.target.files[0]&&shrinkLogo(e.target.files[0],l=>setF({...f,logo:l}))}/></label></div>
       <div className="f"><input placeholder="Nom de l'administrateur" {...bind(f,setF,"adminName")}/><input type="email" placeholder="E-mail de l'administrateur" {...bind(f,setF,"email")}/><input type="password" placeholder="Mot de passe (8+)" {...bind(f,setF,"password")}/>
         <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies",{body:f});setF({rate:2350});load()},"Pharmacie créée")}>Créer la pharmacie</button></div></div></>}
 

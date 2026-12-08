@@ -102,7 +102,9 @@ r.get("/dashboard",can("dashboard"),w(async(q,s)=>{const ph=q.user.ph,one=async(
 r.get("/audit",can("audit"),w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.entity,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 100",[q.user.ph])).rows)));
 // ---- super administrateur : vue et contrôle de toutes les pharmacies
 const sa=can("sa"),ADM=(q,pid)=>({user:{ph:pid,id:q.user.id},ip:q.ip}),PF=q=>q.query.pharmacy?+q.query.pharmacy:null;
-const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.rate,p.active,p.created_at,"+
+const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.color,p.rate,p.active,p.created_at,p.contact_email,p.phone,p.city,p.tax_id,"+
+  "(SELECT u.email FROM users u WHERE u.pharmacy_id=p.id AND u.role='admin' ORDER BY u.id LIMIT 1) AS admin_email,"+
+  "(SELECT u.name FROM users u WHERE u.pharmacy_id=p.id AND u.role='admin' ORDER BY u.id LIMIT 1) AS admin_name,"+
   "(SELECT count(*) FROM users u WHERE u.pharmacy_id=p.id AND u.active) AS users,"+
   "(SELECT COALESCE(sum(total),0) FROM sales s WHERE s.pharmacy_id=p.id AND s.created_at>=CURRENT_DATE) AS sales_today,"+
   "(SELECT count(*) FROM sales s WHERE s.pharmacy_id=p.id AND s.created_at>=CURRENT_DATE) AS count_today,"+
@@ -121,15 +123,18 @@ const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.rate,p.active,p.created_at,"+
   "(SELECT count(*) FROM customers WHERE pharmacy_id=p.id AND active) AS customers,"+
   "(SELECT max(created_at) FROM sales WHERE pharmacy_id=p.id) AS last_sale FROM pharmacies p";
 r.get("/admin/pharmacies",sa,w(async(q,s)=>s.json((await pool.query(PSTAT+" ORDER BY p.name")).rows)));
-r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||2350);
+const CONTACT=b=>{const t=k=>String(b[k]??"").trim()||null,e=t("contact_email");if(e&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))throw err(400,"E-mail de la pharmacie invalide");return{contact_email:e&&e.toLowerCase(),phone:t("phone"),city:t("city"),tax_id:t("tax_id")}};
+r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||2350),ct=CONTACT(b);
   if(!b.name||!b.address||!b.adminName||!b.email||String(b.password||"").length<8||!(rate>0&&rate<1e7))throw err(400,"Saisissez le nom, l'adresse, le taux, le nom de l'administrateur, son e-mail et un mot de passe d'au moins 8 caractères");
-  const id=await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,color,rate) VALUES($1,$2,$3,$4) RETURNING id",[b.name,b.address,hex(b.color),rate])).rows[0].id;
+  const id=await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,color,rate,logo,contact_email,phone,city,tax_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",[b.name,b.address,hex(b.color),rate,b.logo||null,ct.contact_email,ct.phone,ct.city,ct.tax_id])).rows[0].id;
     await c.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,'admin')",[p,b.adminName,b.email.toLowerCase(),await bcrypt.hash(b.password,12)]);
     await audit(c,ADM(q,p),"PHARMACY_CREATED","pharmacy",{name:b.name});return p});s.status(201).json({id})}));
 r.patch("/admin/pharmacies/:id",sa,w(async(q,s)=>{const b=q.body,id=+q.params.id,rate=b.rate===undefined?null:+b.rate;
   if(rate!==null&&!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
-  const old=(await pool.query("SELECT name,rate,active FROM pharmacies WHERE id=$1",[id])).rows[0];if(!old)throw err(404,"Pharmacie inconnue");
-  await pool.query("UPDATE pharmacies SET active=COALESCE($1,active),rate=COALESCE($2,rate),name=COALESCE($3,name),address=COALESCE($4,address) WHERE id=$5",[b.active===undefined?null:!!b.active,rate,b.name||null,b.address||null,id]);
+  const old=(await pool.query("SELECT name,rate,active,contact_email,phone,city,tax_id FROM pharmacies WHERE id=$1",[id])).rows[0];if(!old)throw err(404,"Pharmacie inconnue");
+  if(b.logo!==undefined&&!logoOk(b.logo))throw err(400,"Logo invalide");
+  const ct={...old,...Object.fromEntries(Object.entries(CONTACT({...old,...b})).filter(([k])=>b[k]!==undefined))};
+  await pool.query("UPDATE pharmacies SET active=COALESCE($1,active),rate=COALESCE($2,rate),name=COALESCE($3,name),address=COALESCE($4,address),contact_email=$6,phone=$7,city=$8,tax_id=$9,logo=CASE WHEN $10::boolean THEN $11 ELSE logo END WHERE id=$5",[b.active===undefined?null:!!b.active,rate,b.name||null,b.address||null,id,ct.contact_email,ct.phone,ct.city,ct.tax_id,b.logo!==undefined,b.logo||null]);
   if(b.active!==undefined&&!!b.active!==old.active)await audit(null,ADM(q,id),b.active?"PHARMACY_ACTIVATED":"PHARMACY_SUSPENDED","pharmacy",{name:old.name});
   if(rate!==null&&rate!==old.rate)await audit(null,ADM(q,id),"PHARMACY_UPDATED","pharmacy",{rate:{old:old.rate,new:rate}});
   s.json({ok:true})}));
