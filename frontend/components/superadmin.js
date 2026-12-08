@@ -1,9 +1,9 @@
 "use client";
 import {useState} from "react";
 import {api,money,fmtFc,fcAt,PAY,ROLE,ACT,tr,shrinkLogo} from "../lib/api";
-import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";
+import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";import {Icon} from "./Icons";
 
-export const SA_NAV=[{k:"sa_ph",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",t:"Audit global",roles:["superadmin"]}];
+export const SA_NAV=[{k:"sa_ph",i:"store",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",i:"swap",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",i:"shield",t:"Audit global",roles:["superadmin"]}];
 
 // Chaque pharmacie a son propre taux : les totaux en FC sont la somme des montants convertis pharmacie par pharmacie.
 const sum=(rows,k)=>rows.reduce((s,r)=>s+(+r[k]||0),0);
@@ -74,35 +74,51 @@ function Detail({id,back}){
     <div className="card"><h3>Sessions de caisse</h3>{d.sessions.length?<Tbl head={["Ouverture","Caissier","Statut","Fonds initial","Attendu","Compté"]} rows={d.sessions.map(c=>[dt(c.opened_at),c.cashier,c.closed_at?"Clôturée":"Ouverte",<Two v={c.opening_float} rate={R}/>,<Two v={c.expected} rate={R}/>,<Two v={c.counted} rate={R}/>])}/>:<p className="mu">Aucune session.</p>}</div>
     <div className="card"><h3>Journal d'audit récent</h3><Tbl head={["Heure","Utilisateur","Action","Détail"]} rows={d.audit.map(x=>[dt(x.created_at),x.user||"—",tr(ACT,x.action),det(x.action,x.detail,R)])}/></div></>}
 
-function Pharmacies(){
-  const[sel,setSel]=useState(null),[ps,load]=useLoad("/admin/pharmacies"),[f,setF]=useState({rate:2350}),[m,act]=useAct();
+const Tile=({i,tone,label,main,sub})=><div className={"kt t-"+tone}><span className="kt-ic"><Icon n={i} size={22}/></span><div><b>{main}</b>{sub&&<small>{sub}</small>}<span>{label}</span></div></div>;
+const TileSum=({i,tone,label,rows,k})=><Tile i={i} tone={tone} label={label} main={money(sum(rows,k))} sub={fmtFc(sumFc(rows,k))}/>;
+const HeroArt=()=><svg className="hero-art" viewBox="0 0 320 180" aria-hidden="true" focusable="false"><circle cx="250" cy="80" r="86" fill="#fff" opacity=".08"/><circle cx="290" cy="150" r="46" fill="#fff" opacity=".07"/>
+  <g transform="translate(210 40) rotate(-28)"><rect x="-48" y="-18" width="49" height="36" rx="18" fill="#fff"/><rect x="-1" y="-18" width="49" height="36" rx="18" fill="var(--ac)"/><rect x="-40" y="-11" width="34" height="5" rx="2.5" fill="#000" opacity=".1"/></g>
+  <g transform="translate(130 118) rotate(14)"><circle r="24" fill="#fff"/><rect x="-18" y="-1.5" width="36" height="3" rx="1.5" fill="#000" opacity=".14"/></g>
+  <g transform="translate(270 118)"><rect x="-30" y="-30" width="60" height="60" rx="14" fill="#fff"/><path d="M0-17v34M-17 0h34" stroke="var(--ac)" strokeWidth="11" strokeLinecap="round"/></g>
+  <g transform="translate(180 150) rotate(20)"><rect x="-34" y="-14" width="34" height="28" rx="14" fill="var(--ac)" opacity=".9"/><rect x="0" y="-14" width="34" height="28" rx="14" fill="#fff" opacity=".9"/></g></svg>;
+function Pharmacies({me}){
+  const[sel,setSel]=useState(null),[ps,load]=useLoad("/admin/pharmacies"),[f,setF]=useState({rate:2350}),[q,setQ]=useState(""),[m,act]=useAct();
   if(sel)return <Detail id={sel} back={()=>{setSel(null);load()}}/>;
-  const rows=ps||[];
+  const rows=ps||[],shown=rows.filter(p=>(p.name+" "+(p.city||"")+" "+(p.address||"")).toLowerCase().includes(q.trim().toLowerCase())),
+    first=(me?.user?.name||"").split(" ")[0],today=new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,c=>c.toUpperCase());
   const toggle=p=>{if(p.active&&!window.confirm(`Suspendre « ${p.name} » ? Ses utilisateurs ne pourront plus se connecter.`))return;
     act(async()=>{await api("/admin/pharmacies/"+p.id,{method:"PATCH",body:{active:!p.active}});load()},p.active?"Pharmacie suspendue":"Pharmacie réactivée")};
   return <>
-    <div className="kpis"><Kpi label="Pharmacies actives" main={rows.filter(p=>p.active).length+" / "+rows.length}/>
-      <KpiSum label="Ventes aujourd'hui" rows={rows} k="sales_today"/><Kpi label="Nombre de ventes aujourd'hui" main={sum(rows,"count_today")}/>
-      <KpiSum label="Ventes totales" rows={rows} k="sales_total"/><KpiSum label="Marge brute totale" rows={rows} k="profit_total"/>
-      <KpiSum label="Valeur du stock (coût)" rows={rows} k="stock_value"/><Kpi label="Utilisateurs actifs" main={sum(rows,"users")}/>
-      <KpiSum label="Espèces en caisse" rows={rows} k="cash_now"/><KpiSum label="Créances clients" rows={rows} k="receivables"/><KpiSum label="Dettes fournisseurs" rows={rows} k="payables"/></div>
-    <div className="card"><h3>Toutes les pharmacies</h3>{ps&&!rows.length&&<p className="mu">Aucune pharmacie. Créez la première ci-dessous.</p>}
-      {rows.length>0&&<Tbl head={["Pharmacie","Statut","Aujourd'hui","Ventes totales","Stock (coût)","Solde","Dernière vente","Actions"]} rows={rows.map(p=>[
-        <span className="f" style={{margin:0,flexWrap:"nowrap"}}><Logo src={p.logo} name={p.name} size={34}/><span><b>{p.name}</b><div className="mu">{[p.address,p.city].filter(Boolean).join(", ")}</div><div className="mu">{[p.phone,p.contact_email||p.admin_email].filter(Boolean).join(" · ")}</div></span></span>,<Badge on={p.active}/>,
-        <><Two v={p.sales_today} rate={p.rate}/><div className="mu">{p.count_today} vente(s)</div></>,
-        <><Two v={p.sales_total} rate={p.rate}/><div className="mu">{p.sales_count} vente(s)</div></>,
-        <Two v={p.stock_value} rate={p.rate}/>,
-        <><Two v={net(p)} rate={p.rate}/><div className="mu">Caisse {money(p.cash_now)} · Créances {money(p.receivables)} · Dettes {money(p.payables)}</div></>,days(p.last_sale),
-        <span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>setSel(p.id)}>Détails</button><button className="btn g sm" onClick={()=>toggle(p)}>{p.active?"Suspendre":"Réactiver"}</button></span>])}/>}
-      <Msg m={m}/></div>
-    <div className="card"><h3>Nouvelle pharmacie</h3><p className="mu">Crée la pharmacie et son compte administrateur. L'administrateur pourra ensuite ajouter son personnel.</p>
+    <section className="hero"><div className="hero-tx"><span className="hero-date">{today}</span><div className="hero-h">Bonjour{first?", "+first:""}</div>
+      <p>Vue d'ensemble de toutes les pharmacies de la plateforme : activité, argent en caisse, créances et dettes.</p>
+      <div className="f" style={{marginTop:14}}><button className="btn hero-btn" onClick={()=>document.getElementById("nouvelle")?.scrollIntoView({behavior:"smooth"})}><Icon n="plus" size={16}/> Nouvelle pharmacie</button>
+        <span className="hero-pill"><Icon n="store" size={15}/> {rows.filter(p=>p.active).length} active{rows.filter(p=>p.active).length>1?"s":""} sur {rows.length}</span></div></div><HeroArt/></section>
+    <div className="kts">
+      <TileSum i="trend" tone="green" label="Ventes aujourd'hui" rows={rows} k="sales_today"/><Tile i="receipt" tone="blue" label="Ventes aujourd'hui (nombre)" main={sum(rows,"count_today")}/>
+      <TileSum i="coins" tone="violet" label="Ventes totales" rows={rows} k="sales_total"/><TileSum i="chart" tone="green" label="Marge brute totale" rows={rows} k="profit_total"/>
+      <TileSum i="wallet" tone="a" label="Espèces en caisse" rows={rows} k="cash_now"/><TileSum i="package" tone="amber" label="Valeur du stock (coût)" rows={rows} k="stock_value"/>
+      <TileSum i="inflow" tone="blue" label="Créances clients" rows={rows} k="receivables"/><TileSum i="outflow" tone="red" label="Dettes fournisseurs" rows={rows} k="payables"/>
+      <Tile i="users" tone="violet" label="Utilisateurs actifs" main={sum(rows,"users")}/><Tile i="pill" tone="amber" label="Produits actifs" main={sum(rows,"products")}/></div>
+    <div className="sec-bar"><div className="sec-h"><span className="kt-ic t-a"><Icon n="store" size={20}/></span><div><h3>Toutes les pharmacies</h3><p className="mu">{shown.length} sur {rows.length}</p></div></div>
+      <label className="srch"><Icon n="search" size={16}/><input placeholder="Rechercher une pharmacie" value={q} onChange={e=>setQ(e.target.value)}/></label></div>
+    {ps&&!rows.length&&<div className="card"><p className="mu">Aucune pharmacie. Créez la première ci-dessous.</p></div>}
+    {rows.length>0&&!shown.length&&<div className="card"><p className="mu">Aucune pharmacie ne correspond à « {q} ».</p></div>}
+    <div className="pcs">{shown.map(p=>{const n=net(p);return <article key={p.id} className={"pc"+(p.active?"":" off")}>
+      <header><Logo src={p.logo} name={p.name} size={48}/><div className="pc-t"><h3>{p.name}</h3><div className="mu"><Icon n="pin" size={13}/> {[p.address,p.city].filter(Boolean).join(", ")||"—"}</div></div><Badge on={p.active}/></header>
+      <ul className="pc-info">{p.phone&&<li><Icon n="phone" size={14}/>{p.phone}</li>}{(p.contact_email||p.admin_email)&&<li><Icon n="mail" size={14}/>{p.contact_email||p.admin_email}</li>}<li><Icon n="users" size={14}/>{p.users} utilisateur{p.users>1?"s":""} · {p.products} produit{p.products>1?"s":""}</li></ul>
+      <div className="pc-stats"><div><span>Aujourd'hui</span><b>{money(p.sales_today)}</b><small>{p.count_today} vente{p.count_today>1?"s":""}</small></div>
+        <div><span>Stock (coût)</span><b>{money(p.stock_value)}</b><small>{fcAt(p.stock_value,p.rate)}</small></div>
+        <div className={n<0?"neg":"pos"}><span>Solde</span><b>{money(n)}</b><small>{fcAt(n,p.rate)}</small></div></div>
+      <div className="pc-line"><span><Icon n="wallet" size={13}/> Caisse {money(p.cash_now)}</span><span><Icon n="inflow" size={13}/> Créances {money(p.receivables)}</span><span><Icon n="outflow" size={13}/> Dettes {money(p.payables)}</span></div>
+      <footer><span className="mu"><Icon n="clock" size={13}/> Dernière vente : {days(p.last_sale)}</span><span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>setSel(p.id)}>Détails</button><button className="btn g sm" onClick={()=>toggle(p)}>{p.active?"Suspendre":"Réactiver"}</button></span></footer></article>})}</div>
+    <Msg m={m}/>
+    <div className="card" id="nouvelle"><div className="sec-h"><span className="kt-ic t-a"><Icon n="plus" size={20}/></span><div><h3>Nouvelle pharmacie</h3><p className="mu">Crée la pharmacie et son compte administrateur. L'administrateur pourra ensuite ajouter son personnel.</p></div></div>
       <div className="f"><input placeholder="Nom de la pharmacie" {...bind(f,setF,"name")}/><input placeholder="Adresse" {...bind(f,setF,"address")}/>
         <label>1 $ = <input type="number" min="1" step="any" style={{width:100}} {...bind(f,setF,"rate")}/> FC</label></div>
       <div className="f"><input placeholder="Ville" {...bind(f,setF,"city")}/><input placeholder="Téléphone" {...bind(f,setF,"phone")}/><input type="email" placeholder="E-mail de la pharmacie (facultatif)" {...bind(f,setF,"contact_email")}/><input placeholder="N° d'identification (RCCM / impôt)" {...bind(f,setF,"tax_id")}/></div>
       <div className="f"><label className="mu">Logo (facultatif) : <input type="file" accept="image/png,image/jpeg" onChange={e=>e.target.files[0]&&shrinkLogo(e.target.files[0],l=>setF({...f,logo:l}))}/></label></div>
       <div className="f"><input placeholder="Nom de l'administrateur" {...bind(f,setF,"adminName")}/><input type="email" placeholder="E-mail de l'administrateur" {...bind(f,setF,"email")}/><input type="password" placeholder="Mot de passe (8+)" {...bind(f,setF,"password")}/>
         <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies",{body:f});setF({rate:2350});load()},"Pharmacie créée")}>Créer la pharmacie</button></div></div></>}
-
 function PharmacyFilter({value,onChange}){const[ps]=useLoad("/admin/pharmacies");
   return <select value={value} onChange={e=>onChange(e.target.value)}><option value="">Toutes les pharmacies</option>{(ps||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>}
 
