@@ -9,6 +9,7 @@ const audit=(c,q,action,entity,detail)=>(c||pool).query("INSERT INTO audit_log(p
 const PERMS={superadmin:[],admin:["*"],
   pharmacist:["dashboard","sell","cash","discount_big","product_write","stock_read","stock_adjust","audit","margin","wholesale","receivables","returns","reports","lot_release","credit_override","invoice_cancel"],
   cashier:["sell","cash","receivables"],
+  invoicer:["wholesale","receivables","returns"],
   stock_manager:["dashboard","product_write","stock_read","stock_adjust","buy","margin","wholesale","returns","reports","payables"],
   accountant:["dashboard","cash","audit","margin","receivables","payables","payables_pay","reports","expenses"]};
 // "sa" = permission réservée au super administrateur (jamais couverte par le "*" des administrateurs de pharmacie)
@@ -16,7 +17,11 @@ const has=(role,p)=>p==="sa"?role==="superadmin":!!PERMS[role]&&(PERMS[role].inc
 const can=p=>(q,s,n)=>has(q.user.role,p)?n():n(err(403,"Vous n'avez pas la permission d'effectuer cette action"));
 const canAny=(...ps)=>(q,s,n)=>ps.some(p=>has(q.user.role,p))?n():n(err(403,"Vous n'avez pas la permission d'effectuer cette action"));
 const auth=async(q,s,n)=>{let u;try{u=jwt.verify((q.headers.authorization||"").slice(7),process.env.JWT_SECRET)}catch{return n(err(401,"Veuillez vous connecter"))}
-  try{if(u.role!=="superadmin"){const p=(await pool.query("SELECT active FROM pharmacies WHERE id=$1",[u.ph])).rows[0];if(!p||!p.active)return n(err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme."))}}catch(e){return n(e)}
+  // contrôle en direct : compte désactivé, rôle modifié ou pharmacie suspendue prennent effet immédiatement
+  try{const x=(await pool.query("SELECT u.active,u.role,p.active AS pharmacy_active FROM users u LEFT JOIN pharmacies p ON p.id=u.pharmacy_id WHERE u.id=$1",[u.id])).rows[0];
+    if(!x||!x.active)return n(err(401,"Compte désactivé. Contactez votre administrateur."));
+    if(x.role!=="superadmin"&&!x.pharmacy_active)return n(err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme."));
+    u.role=x.role}catch(e){return n(e)}
   q.user=u;n()};
 const money=x=>Math.round(x*100)/100;
 const move=(c,ph,pid,lot,type,qty,ref,uid,reason)=>c.query("INSERT INTO stock_movements(pharmacy_id,product_id,lot_id,type,qty,ref,user_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[ph,pid,lot,type,qty,ref,uid,reason||null]);

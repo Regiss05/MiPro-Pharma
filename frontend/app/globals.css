@@ -179,6 +179,48 @@ aside .themes button.sw.on,.themes button.sw.on{border-color:#fff;box-shadow:0 0
 [data-theme="black"] .btn:hover{color:#fff}
 /* impression : toujours noir sur blanc, quel que soit le thème */
 @media print{
-  .receipt,.receipt *{background:#fff!important;color:#000!important;border-color:#999!important}
-  .receipt .rt{border-top-color:#000!important}
+  .receipt:not(.inv),.receipt:not(.inv) *{background:#fff!important;color:#000!important;border-color:#999!important}
+  .receipt:not(.inv) .rt{border-top-color:#000!important}
+  .inv,.inv *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .inv{box-shadow:none!important;border:0!important;border-radius:0!important}
+  .inv tr{break-inside:avoid}
 }
+
+/* facture et bon de livraison : papier blanc, couleur de la pharmacie (--pr), identique quel que soit le thème */
+.inv{--sf:#fff;--tx:#161b22;--mu:#5d6773;--bd:#e4e8ed;--bd2:#cdd3da;--hover:#f3f5f7;--ac2:var(--pr,#0e8a7d);--on2:var(--pt,#fff);background:#fff!important;color:var(--tx)!important;padding:0!important;overflow:hidden;max-width:900px}
+.inv .iv-top{display:flex;justify-content:space-between;gap:24px;padding:28px 32px 20px;align-items:flex-start}
+.inv .iv-id{display:flex;gap:16px;align-items:center}
+.inv .iv-logo{width:76px;height:76px;object-fit:contain;border-radius:12px;border:1px solid var(--bd);background:#fff;padding:4px;flex:none}
+.inv .iv-mono{width:64px;height:64px;border-radius:16px;background:var(--ac2);color:var(--on2);display:grid;place-items:center;font-size:32px;font-weight:800;flex:none}
+.inv .iv-name{font-size:22px;font-weight:800;letter-spacing:-.01em;line-height:1.2}
+.inv .iv-sub{font-size:12.5px;color:var(--mu);line-height:1.6;margin-top:3px}
+.inv .iv-title{text-align:right;flex:none}
+.inv .iv-title h2{margin:0 0 2px;font-size:28px;letter-spacing:.05em;color:var(--ac2);font-weight:800}
+.inv .iv-no{font-size:14px;font-weight:600;margin-bottom:8px}
+.inv .iv-bar{height:6px;background:var(--ac2)}
+.inv .iv-meta{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;padding:20px 32px 6px}
+.inv .iv-box{border:1px solid var(--bd);border-radius:10px;padding:12px 14px;background:#f8fafb}
+.inv h4{margin:0 0 6px;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--mu);font-weight:700}
+.inv .row{padding:4px 0;border:0;font-size:13px}
+.inv .iv-body{padding:12px 32px 0}
+.inv table{margin:0;border-radius:8px;overflow:hidden;width:100%}
+.inv table thead th{background:var(--ac2);color:var(--on2);padding:10px 10px;font-size:11px;letter-spacing:.06em;border:0}
+.inv table td{padding:10px;border-bottom:1px solid var(--bd);font-size:13px;white-space:normal}
+.inv table tbody tr:nth-child(even){background:#f6f8fa}
+.inv table th.l,.inv table td.l{text-align:left}
+.inv table th.n,.inv table td.n{text-align:right;white-space:nowrap}
+.inv table tbody tr:hover{background:inherit}
+.inv .iv-sum{display:flex;justify-content:space-between;gap:28px;padding:18px 32px 6px;align-items:flex-start}
+.inv .iv-note{font-size:12px;color:var(--mu);line-height:1.6;max-width:360px}
+.inv .iv-tot{min-width:320px}
+.inv .iv-tot .row{display:flex;justify-content:space-between}
+.inv .iv-grand,.inv .iv-due{display:flex;justify-content:space-between;gap:16px;border-radius:8px;padding:10px 12px;margin:6px 0}
+.inv .iv-grand{background:var(--ac2);color:var(--on2);font-size:15px}
+.inv .iv-due{border:2px solid #c0261c;color:#c0261c;font-size:15px}.inv .iv-due.ok{border-color:#16915a;color:#16915a}
+.inv .stamp{display:inline-block;border:3px solid;border-radius:8px;padding:3px 14px;font-weight:800;letter-spacing:.14em;font-size:15px;transform:rotate(-5deg)}
+.inv .stamp.paid{color:#16915a}.inv .stamp.due{color:#c0261c}.inv .stamp.cancel{color:#6b7280}
+.inv .iv-sign{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 32px}
+.inv .iv-sign>div{border:1px dashed #b9c0c8;border-radius:10px;min-height:92px;padding:10px 12px;font-size:12px;color:var(--mu);line-height:1.6}
+.inv .iv-foot{border-top:1px solid var(--bd);margin:10px 32px 0;padding:12px 0 22px;text-align:center;font-size:12px;color:var(--mu);line-height:1.7}
+.inv .iv-foot b{color:var(--tx)}
+@media(max-width:700px){.inv .iv-top,.inv .iv-sum{flex-direction:column}.inv .iv-title{text-align:left}.inv .iv-meta{grid-template-columns:1fr}.inv .iv-tot{min-width:0;width:100%}.inv .iv-body{overflow-x:auto}}

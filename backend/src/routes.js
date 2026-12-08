@@ -1,7 +1,7 @@
 const r=require("express").Router(),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken");
 const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
-const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance"],ROLES=["admin","pharmacist","cashier","stock_manager","accountant"];
-const PH="SELECT name,address,logo,color,rate FROM pharmacies WHERE id=";
+const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance"],ROLES=["admin","pharmacist","cashier","invoicer","stock_manager","accountant"];
+const PH="SELECT name,address,logo,color,rate,contact_email,phone,city,tax_id FROM pharmacies WHERE id=";
 const SAPH={name:"MiPro-PHARMA",address:"Super administration",logo:null,color:"#0a0a0a",rate:2350};
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
 // ---- public: first-run setup and login
@@ -24,13 +24,22 @@ r.use(require("./depot"));
 r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?SAPH:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
 // ---- settings and users
 r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;const rate=+b.rate;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
-  const old=(await pool.query("SELECT rate FROM pharmacies WHERE id=$1",[q.user.ph])).rows[0];
-  await pool.query("UPDATE pharmacies SET name=$1,address=$2,logo=$3,color=$4,rate=$5 WHERE id=$6",[b.name,b.address,b.logo||null,hex(b.color),rate,q.user.ph]);await audit(null,q,"SETTINGS_UPDATE","pharmacy",{name:b.name,rate:old.rate!==rate?{old:old.rate,new:rate}:rate});s.json({ok:true})}));
+  const old=(await pool.query("SELECT rate,contact_email,phone,city,tax_id FROM pharmacies WHERE id=$1",[q.user.ph])).rows[0];
+  const ct={...old,...Object.fromEntries(Object.entries(CONTACT({...old,...b})).filter(([k])=>b[k]!==undefined))};
+  await pool.query("UPDATE pharmacies SET name=$1,address=$2,logo=$3,color=$4,rate=$5,contact_email=$7,phone=$8,city=$9,tax_id=$10 WHERE id=$6",[b.name,b.address,b.logo||null,hex(b.color),rate,q.user.ph,ct.contact_email,ct.phone,ct.city,ct.tax_id]);await audit(null,q,"SETTINGS_UPDATE","pharmacy",{name:b.name,rate:old.rate!==rate?{old:old.rate,new:rate}:rate});s.json({ok:true})}));
 r.get("/users",can("users"),w(async(q,s)=>s.json((await pool.query("SELECT id,name,email,role,active FROM users WHERE pharmacy_id=$1 ORDER BY id",[q.user.ph])).rows)));
 r.post("/users",can("users"),w(async(q,s)=>{const b=q.body;if(!ROLES.includes(b.role)||!b.name||!b.email||String(b.password||"").length<8)throw err(400,"Informations utilisateur invalides");
   const u=(await pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id",[q.user.ph,b.name,b.email.toLowerCase(),await bcrypt.hash(b.password,12),b.role])).rows[0];
   await audit(null,q,"USER_CREATED","user",{id:u.id,role:b.role});s.status(201).json(u)}));
-r.patch("/users/:id",can("users"),w(async(q,s)=>{await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND pharmacy_id=$3 AND id<>$4",[!!q.body.active,q.params.id,q.user.ph,q.user.id]);await audit(null,q,"USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
+r.patch("/users/:id",can("users"),w(async(q,s)=>{const b=q.body,id=+q.params.id;
+  if(id===q.user.id)throw err(400,"Vous ne pouvez pas modifier votre propre compte");
+  if(b.role!==undefined&&!ROLES.includes(b.role))throw err(400,"Rôle invalide");
+  const x=(await pool.query("UPDATE users SET active=COALESCE($1,active),role=COALESCE($2,role),name=COALESCE($3,name) WHERE id=$4 AND pharmacy_id=$5 AND role<>'superadmin' RETURNING id",[b.active===undefined?null:!!b.active,b.role||null,String(b.name||"").trim()||null,id,q.user.ph])).rows[0];
+  if(!x)throw err(404,"Utilisateur inconnu");
+  await audit(null,q,b.role===undefined&&b.name===undefined?"USER_ACTIVE":"USER_UPDATED","user",{id,...(b.active!==undefined&&{active:!!b.active}),...(b.role&&{role:b.role})});s.json({ok:true})}));
+r.post("/users/:id/password",can("users"),w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
+  const x=(await pool.query("UPDATE users SET pass_hash=$1 WHERE id=$2 AND pharmacy_id=$3 AND role<>'superadmin' RETURNING id",[await bcrypt.hash(q.body.password,12),+q.params.id,q.user.ph])).rows[0];
+  if(!x)throw err(404,"Utilisateur inconnu");await audit(null,q,"USER_PASSWORD_RESET","user",{id:x.id});s.json({ok:true})}));
 // ---- catalogue
 r.get("/products",w(async(q,s)=>{const m=has(q.user.role,"margin"),{rows}=await pool.query("SELECT p.*,(SELECT COALESCE(sum(qty),0) FROM lots WHERE product_id=p.id AND status='available' AND expiry>=CURRENT_DATE)::int AS stock FROM products p WHERE pharmacy_id=$1 AND active ORDER BY name",[q.user.ph]);s.json(rows.map(p=>m?p:{...p,cost:undefined}))}));
 r.post("/products",can("product_write"),w(async(q,s)=>{const b=q.body,pack=b.packSize===undefined||b.packSize===""?1:+b.packSize,ws=b.wholesalePrice===undefined||b.wholesalePrice===""||b.wholesalePrice===null?null:+b.wholesalePrice;

@@ -17,7 +17,7 @@ ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS city text;
 ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS tax_id text;
 ALTER TABLE users ALTER COLUMN pharmacy_id DROP NOT NULL;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN('superadmin','admin','pharmacist','cashier','stock_manager','accountant'));`;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK(role IN('superadmin','admin','pharmacist','cashier','invoicer','stock_manager','accountant'));`;
 // Crée le super administrateur au démarrage à partir de SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD (une seule fois)
 const seed=async()=>{const e=(process.env.SUPERADMIN_EMAIL||"").trim().toLowerCase(),p=process.env.SUPERADMIN_PASSWORD||"";
   if(!e||!p)return console.warn("SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD non définis : aucun super administrateur créé");

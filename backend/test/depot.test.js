@@ -24,6 +24,31 @@ test("configuration et comptes",async()=>{
   for(const [role,email] of [["stock_manager","stock@t.io"],["accountant","compta@t.io"],["cashier","caisse@t.io"],["pharmacist","pharma@t.io"]]){
     await ok(T.admin,"POST","/users",{name:role,email,password:"password1",role});T[role]=(await ok(null,"POST","/auth/login",{email,password:"password1"})).token}});
 
+test("personnel : facturier, changement de rôle, désactivation, mot de passe",async()=>{
+  const login=(email,password="password1")=>call(null,"POST","/auth/login",{email,password});
+  const u=await ok(T.admin,"POST","/users",{name:"Facturier",email:"fact@t.io",password:"password1",role:"invoicer"});
+  const inv=(await login("fact@t.io")).j.token;
+  await ok(inv,"GET","/customers");await ok(inv,"GET","/invoices");await ok(inv,"GET","/quotes");
+  await bad(403,inv,"POST","/cash/open",{openingFloat:0});await bad(403,inv,"GET","/users");await bad(403,inv,"POST","/products",{name:"X",cost:1,price:2});
+  await bad(403,T.cashier,"POST","/users",{name:"Z",email:"z@t.io",password:"password1",role:"cashier"});
+  // le changement de rôle agit tout de suite (même jeton) : un caissier ne peut plus facturer en gros
+  await ok(T.admin,"PATCH","/users/"+u.id,{role:"cashier"});
+  await bad(403,inv,"POST","/invoices",{});
+  await ok(T.admin,"PATCH","/users/"+u.id,{role:"invoicer"});await ok(inv,"GET","/quotes");
+  // désactivation : le jeton existant est refusé immédiatement et la connexion aussi
+  await ok(T.admin,"PATCH","/users/"+u.id,{active:false});
+  await bad(401,inv,"GET","/customers");assert.equal((await login("fact@t.io")).s,401);
+  await ok(T.admin,"PATCH","/users/"+u.id,{active:true});assert.equal((await login("fact@t.io")).s,200);
+  // réinitialisation du mot de passe
+  await bad(400,T.admin,"POST",`/users/${u.id}/password`,{password:"court"});
+  await ok(T.admin,"POST",`/users/${u.id}/password`,{password:"nouveau-mdp-1"});
+  assert.equal((await login("fact@t.io")).s,401);assert.equal((await login("fact@t.io","nouveau-mdp-1")).s,200);
+  // garde-fous : rôle inconnu, soi-même, utilisateur inexistant
+  await bad(400,T.admin,"PATCH","/users/"+u.id,{role:"superadmin"});
+  const me=(await ok(T.admin,"GET","/auth/me")).user.id;await bad(400,T.admin,"PATCH","/users/"+me,{active:false});
+  await bad(404,T.admin,"PATCH","/users/999999",{active:false});
+  const log=(await ok(T.admin,"GET","/audit")).map(x=>x.action);for(const a of["USER_UPDATED","USER_ACTIVE","USER_PASSWORD_RESET"])assert.ok(log.includes(a),a)});
+
 test("catalogue gros, achat et réception FEFO",async()=>{
   S.p=(await ok(T.stock_manager,"POST","/products",{name:"Amoxicilline 500mg",form:"Boîte de 10",cost:5,price:10,wholesalePrice:8,packSize:10,minStock:20})).id;
   await bad(400,T.stock_manager,"POST","/products",{name:"X",cost:1,price:2,packSize:0});
