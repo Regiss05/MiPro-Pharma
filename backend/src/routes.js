@@ -109,6 +109,17 @@ r.get("/dashboard",can("dashboard"),w(async(q,s)=>{const ph=q.user.ph,one=async(
     low:await one("SELECT p.name,p.min_stock,COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)::int AS stock FROM products p LEFT JOIN lots l ON l.product_id=p.id WHERE p.pharmacy_id=$1 AND p.active GROUP BY p.id HAVING COALESCE(sum(l.qty) FILTER(WHERE l.status='available' AND l.expiry>=CURRENT_DATE),0)<=p.min_stock"),
     expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry")})}));
 r.get("/audit",can("audit"),w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.entity,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 100",[q.user.ph])).rows)));
+// ---- mon activité : chaque utilisateur voit tout ce qu'il a lui-même fait (jamais les actions des autres)
+r.get("/me/activity",w(async(q,s)=>{const {ph,id}=q.user,D=/^\d{4}-\d{2}-\d{2}$/,from=D.test(q.query.from||"")?q.query.from:null,to=D.test(q.query.to||"")?q.query.to:null,before=+q.query.before>0?+q.query.before:null;
+  const rows=(await pool.query("SELECT id,action,entity,detail,ip,created_at FROM audit_log WHERE pharmacy_id=$1 AND user_id=$2 AND ($3::date IS NULL OR created_at>=$3::date) AND ($4::date IS NULL OR created_at<$4::date+1) AND ($5::bigint IS NULL OR id<$5) ORDER BY id DESC LIMIT 201",[ph,id,from,to,before])).rows;
+  const [st]=(await pool.query("SELECT count(*) FILTER(WHERE created_at>=CURRENT_DATE)::int AS today,count(*) FILTER(WHERE created_at>=date_trunc('week',now()))::int AS week,count(*)::int AS total FROM audit_log WHERE pharmacy_id=$1 AND user_id=$2 AND action<>'LOGIN'",[ph,id])).rows;
+  const [sl]=(await pool.query("SELECT count(*)::int AS n,COALESCE(sum(total),0) AS total FROM sales WHERE pharmacy_id=$1 AND user_id=$2 AND created_at>=CURRENT_DATE",[ph,id])).rows;
+  s.json({stats:{...st,salesToday:sl.n,salesTodayTotal:sl.total},items:rows.slice(0,200),more:rows.length>200})}));
+// détail d'une de mes ventes (lignes, lots, remise) : réservé à la personne qui a fait la vente
+r.get("/me/sales/:id",w(async(q,s)=>{const {ph,id}=q.user,sale=(await pool.query("SELECT id,subtotal,discount_pct,total,payment_method,created_at FROM sales WHERE id=$1 AND pharmacy_id=$2 AND user_id=$3",[+q.params.id||0,ph,id])).rows[0];
+  if(!sale)throw err(404,"Vente introuvable");
+  const items=(await pool.query("SELECT p.name,l.lot_no,l.expiry::text AS expiry,si.qty,si.price FROM sale_items si JOIN products p ON p.id=si.product_id JOIN lots l ON l.id=si.lot_id WHERE si.sale_id=$1 ORDER BY si.id",[sale.id])).rows;
+  s.json({...sale,items})}));
 // ---- super administrateur : vue et contrôle de toutes les pharmacies
 const sa=can("sa"),ADM=(q,pid)=>({user:{ph:pid,id:q.user.id},ip:q.ip}),PF=q=>q.query.pharmacy?+q.query.pharmacy:null;
 const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.color,p.rate,p.active,p.created_at,p.contact_email,p.phone,p.city,p.tax_id,"+
