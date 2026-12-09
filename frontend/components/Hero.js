@@ -22,6 +22,7 @@ export const DESC={
   ret:"Retours clients et fournisseurs, avoirs et historique.",
   cash:"Ouverture, mouvements et clôture de la caisse.",
   rep:"Péremptions, créances, valeur du stock, résultat et dépenses.",
+  mine:"Toutes vos opérations : ventes, factures, paiements, stock… avec le détail de chacune.",
   audit:"Qui a fait quoi, et quand : toutes les actions sensibles sont tracées.",
   set:"Identité de la pharmacie, taux de change et personnel.",
   sa_sales:"Les dernières ventes de toutes les pharmacies de la plateforme.",

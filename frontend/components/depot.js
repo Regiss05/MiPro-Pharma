@@ -66,7 +66,7 @@ function InvoiceDetail({id,me,onChange,close}){const[d,load]=useLoad(`/invoices/
     {canCancel&&<div className="f"><input placeholder="Motif de l'annulation" value={why} onChange={e=>setWhy(e.target.value)}/><button className="btn g" onClick={()=>act(async()=>{await api(`/invoices/${id}/cancel`,{body:{reason:why}});refresh()},"Facture annulée, stock remis")}>Annuler la facture</button></div>}
     {!canCancel&&i.status==="issued"&&<p className="mu">Une facture livrée, payée ou avec un avoir ne s'annule plus : utilisez le menu Retours pour émettre un avoir.</p>}<Msg m={m}/></div>
     <Doc d={d} me={me} mode={mode}/></>}
-function Doc({d,me,mode}){const p=me.pharmacy,i=d.invoice,inv=mode==="invoice",disc=i.subtotal-i.total,due=Math.max(0,i.total-i.credited-i.paid),cancelled=i.status==="cancelled",paid=!cancelled&&due<=0.005,no=inv?i.ref:"BL-"+i.ref.slice(3);
+export function Doc({d,me,mode}){const p=me.pharmacy,i=d.invoice,inv=mode==="invoice",disc=i.subtotal-i.total,due=Math.max(0,i.total-i.credited-i.paid),cancelled=i.status==="cancelled",paid=!cancelled&&due<=0.005,no=inv?i.ref:"BL-"+i.ref.slice(3);
   return <div className="card receipt inv">
     <div className="iv-top"><div className="iv-id">{p.logo?<img className="iv-logo" src={p.logo} alt=""/>:<span className="iv-mono">{(p.name||"?").trim().charAt(0).toUpperCase()}</span>}
       <div><div className="iv-name">{p.name}</div><div className="iv-sub">{[p.address,p.city].filter(Boolean).join(", ")}{p.phone&&<><br/>Tél. {p.phone}</>}{p.contact_email&&<><br/>{p.contact_email}</>}{p.tax_id&&<><br/>N° {p.tax_id}</>}</div></div></div>
