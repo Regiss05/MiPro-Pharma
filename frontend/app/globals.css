@@ -307,3 +307,72 @@ aside button span{min-width:0}
 .pc footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid var(--bd);padding-top:12px;margin-top:auto;font-size:12.5px}
 .pc footer .btn.sm{padding:6px 14px}
 @media(max-width:700px){.hero{padding:22px 20px}.hero-art{opacity:.35;right:-60px}.hero-h{font-size:24px}.pcs{grid-template-columns:1fr}.srch{min-width:0;width:100%}.kts{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
+
+/* ===== Design unifié : tout le site reprend le langage visuel de l'accueil super administrateur ===== */
+main{animation:pgIn .28s ease both}
+@keyframes pgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+
+/* bannière de page compacte */
+.hero.sm{padding:18px 26px;border-radius:16px;margin-bottom:20px}
+.hero.sm .hero-h{font-size:24px;margin:3px 0 4px;display:flex;align-items:center;gap:12px;letter-spacing:-.02em}
+.hero.sm p{font-size:13.5px}
+.hero.sm .hero-art{opacity:.5;min-width:220px}
+.hero-ic{width:42px;height:42px;border-radius:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);display:grid;place-items:center;flex:none}
+.hero .btn.hero-btn.ghost{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.45)}
+.hero .btn.hero-btn.ghost:hover{background:rgba(255,255,255,.28)}
+
+/* tuiles cliquables, chargement, état vide */
+button.kt{font:inherit;color:inherit;text-align:left;width:100%;cursor:pointer}
+button.kt:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.kt.clk:hover .kt-ic{background:var(--t);color:#fff}
+.kt>div{min-width:0}
+.skls{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+.skl{height:78px;border-radius:14px;background:linear-gradient(90deg,var(--hover) 25%,var(--bd) 50%,var(--hover) 75%);background-size:200% 100%;animation:skl 1.3s linear infinite}
+@keyframes skl{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skl{animation:none}}
+.empty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:20px 12px;color:var(--mu);font-size:13.5px}
+.empty .kt-ic{width:46px;height:46px}
+.card>.sec-h{margin-bottom:14px}
+.card>.sec-h+.row{padding-top:0}
+
+/* cartes et anciens blocs de chiffres (.k) au même style que les tuiles */
+.card{border-radius:16px;padding:20px 22px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+.k{position:relative;overflow:hidden;border-radius:14px;padding:16px 18px 16px 22px;transition:transform .12s,box-shadow .12s}
+.k::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--t,var(--ac))}
+.k:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(20,30,40,.1)}
+.kpis>.k:nth-child(4n+2){--t:#2563eb}.kpis>.k:nth-child(4n+3){--t:#7c3aed}.kpis>.k:nth-child(4n){--t:#d97706}
+.k b{font-size:24px;font-weight:800}
+
+/* tableaux : conteneur arrondi, en-tête teinté, lignes alternées */
+.sc{margin:0;border:1px solid var(--bd);border-radius:12px;background:var(--sf)}
+.sc table{border-collapse:separate;border-spacing:0}
+th{background:var(--hover);padding:11px 14px;border-bottom:1px solid var(--bd2)}
+td{padding:11px 14px}
+.sc th:first-child{border-top-left-radius:11px}.sc th:last-child{border-top-right-radius:11px}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--hover) 45%,transparent)}
+tbody tr:hover{background:var(--hover)}
+tr.nodata td{text-align:center;color:var(--mu);padding:26px 14px;white-space:normal}
+tr.nodata:hover{background:none}
+
+/* champs et boutons plus confortables (doigt et souris) */
+input:not([type=checkbox]):not([type=color]):not([type=file]),select{border-radius:10px;min-height:40px}
+.btn{border-radius:10px;padding:9px 18px}
+.btn.g{padding:7px 14px}
+.btn.sm{padding:5px 12px;min-height:0}
+.srch.wide{width:100%;margin-bottom:12px;padding:0 14px}
+.srch.wide input{font-size:15px;padding:12px 0}
+.sec-bar{margin-bottom:14px}
+.row b.err,.badge.off{font-weight:700}
+
+/* menu latéral : élément actif plus lisible */
+aside button.on{box-shadow:0 4px 14px color-mix(in srgb,var(--sb-on) 45%,transparent)}
+aside .sa-tag{margin-bottom:12px}
+
+@media(max-width:700px){
+  .hero.sm{padding:16px 18px}.hero.sm .hero-h{font-size:20px}.hero.sm .hero-art{opacity:.25;right:-70px}
+  .card{padding:16px}.kpis,.kts,.skls{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  th,td{padding:10px}
+}
+@media print{.hero,.skls{display:none!important}}
