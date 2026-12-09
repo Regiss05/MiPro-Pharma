@@ -3,6 +3,8 @@ const {pool,redis,tx,audit,has,can,auth,err,money,move,fefo}=require("./lib");
 const w=f=>(q,s,n)=>f(q,s).catch(n),PAY=["cash","mobile_money","card","transfer","insurance"],ROLES=["admin","pharmacist","cashier","invoicer","stock_manager","accountant"];
 const PH="SELECT name,address,logo,color,rate,contact_email,phone,city,tax_id FROM pharmacies WHERE id=";
 const SAPH={name:"MiPro-PHARMA",address:"Super administration",logo:null,color:"#0a0a0a",rate:2350};
+// identité de la plateforme (modifiable par le super administrateur) : valeurs par défaut si rien n'est enregistré
+const platform=async()=>{try{const x=(await pool.query("SELECT value FROM platform_settings WHERE key='branding'")).rows[0];return {...SAPH,...(x?x.value:{})}}catch{return {...SAPH}}};
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#0a7a6a",logoOk=l=>!l||(/^data:image\/(png|jpeg);base64,/.test(l)&&l.length<400000);
 // ---- public: first-run setup and login
 r.get("/auth/status",w(async(q,s)=>{// l'écran de connexion est neutre (MiPro-PHARMA) pour tout le monde ; la pharmacie ne s'affiche qu'après connexion
@@ -18,10 +20,31 @@ r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLower
   if(!u||!await bcrypt.compare(String(q.body.password||""),u.pass_hash)){await redis.multi().incr(k).expire(k,900).exec();throw err(401,"E-mail ou mot de passe incorrect")}
   if(u.role!=="superadmin"){const ph=(await pool.query("SELECT active FROM pharmacies WHERE id=$1",[u.pharmacy_id])).rows[0];if(!ph||!ph.active)throw err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme.")}
   await redis.del(k);await audit(null,{user:{ph:u.pharmacy_id,id:u.id},ip:q.ip},"LOGIN","user");
-  s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
+  s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role,v:u.token_version||0},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
 r.use(auth);
 r.use(require("./depot"));
-r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?SAPH:(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
+r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?await platform():(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
+// ---- mon compte : chaque utilisateur modifie son propre nom, son e-mail et son mot de passe
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,sign=u=>jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role,v:u.token_version||0},process.env.JWT_SECRET,{expiresIn:"12h"});
+const checkPw=async(q,pw)=>{const k="pwfail:"+q.user.id;if(+(await redis.get(k))>=5)throw err(429,"Trop de tentatives. Réessayez dans 15 minutes.");
+  const u=(await pool.query("SELECT * FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];
+  if(!u||!await bcrypt.compare(String(pw||""),u.pass_hash)){await redis.multi().incr(k).expire(k,900).exec();throw err(403,"Mot de passe actuel incorrect")}
+  await redis.del(k);return u};
+r.patch("/account",w(async(q,s)=>{const b=q.body,name=b.name===undefined?null:String(b.name).trim(),email=b.email===undefined?null:String(b.email).trim().toLowerCase();
+  if(name!==null&&(name.length<2||name.length>80))throw err(400,"Saisissez un nom de 2 à 80 caractères");
+  if(email!==null&&(!EMAIL.test(email)||email.length>120))throw err(400,"Adresse e-mail invalide");
+  const cur=(await pool.query("SELECT name,email FROM users WHERE id=$1",[q.user.id])).rows[0],emailChanged=email!==null&&email!==cur.email;
+  if(emailChanged)await checkPw(q,b.currentPassword);   // changer l'identifiant de connexion demande le mot de passe actuel
+  let u;try{u=(await pool.query("UPDATE users SET name=COALESCE($1,name),email=COALESCE($2,email) WHERE id=$3 RETURNING id,name,email,role",[name,email,q.user.id])).rows[0]}
+  catch(e){if(e.code==="23505")throw err(409,"Cet e-mail est déjà utilisé");throw e}
+  const ch={...(name!==null&&name!==cur.name&&{name:{old:cur.name,new:name}}),...(emailChanged&&{email:{old:cur.email,new:email}})};
+  if(Object.keys(ch).length)await audit(null,q,"ACCOUNT_UPDATED","user",ch);s.json(u)}));
+r.post("/account/password",w(async(q,s)=>{const {currentPassword,newPassword}=q.body,np=String(newPassword||"");
+  if(np.length<8)throw err(400,"Le nouveau mot de passe doit contenir au moins 8 caractères");if(np.length>72)throw err(400,"Le mot de passe ne peut pas dépasser 72 caractères");
+  const u=await checkPw(q,currentPassword);if(np===String(currentPassword))throw err(400,"Le nouveau mot de passe doit être différent de l'ancien");
+  const nu=(await pool.query("UPDATE users SET pass_hash=$1,token_version=token_version+1 WHERE id=$2 RETURNING id,pharmacy_id,role,token_version",[await bcrypt.hash(np,12),u.id])).rows[0];
+  await audit(null,q,"PASSWORD_CHANGED","user",{});
+  s.json({token:sign(nu)})}));   // nouveau jeton pour cette session ; les anciens jetons (autres appareils) sont refusés
 // ---- settings and users
 r.put("/pharmacy",can("settings"),w(async(q,s)=>{const b=q.body;const rate=+b.rate;if(!b.name||!b.address||!logoOk(b.logo))throw err(400,"Informations invalides");if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");
   const old=(await pool.query("SELECT rate,contact_email,phone,city,tax_id FROM pharmacies WHERE id=$1",[q.user.ph])).rows[0];
@@ -38,7 +61,7 @@ r.patch("/users/:id",can("users"),w(async(q,s)=>{const b=q.body,id=+q.params.id;
   if(!x)throw err(404,"Utilisateur inconnu");
   await audit(null,q,b.role===undefined&&b.name===undefined?"USER_ACTIVE":"USER_UPDATED","user",{id,...(b.active!==undefined&&{active:!!b.active}),...(b.role&&{role:b.role})});s.json({ok:true})}));
 r.post("/users/:id/password",can("users"),w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
-  const x=(await pool.query("UPDATE users SET pass_hash=$1 WHERE id=$2 AND pharmacy_id=$3 AND role<>'superadmin' RETURNING id",[await bcrypt.hash(q.body.password,12),+q.params.id,q.user.ph])).rows[0];
+  const x=(await pool.query("UPDATE users SET pass_hash=$1,token_version=token_version+1 WHERE id=$2 AND pharmacy_id=$3 AND role<>'superadmin' RETURNING id",[await bcrypt.hash(q.body.password,12),+q.params.id,q.user.ph])).rows[0];
   if(!x)throw err(404,"Utilisateur inconnu");await audit(null,q,"USER_PASSWORD_RESET","user",{id:x.id});s.json({ok:true})}));
 // ---- catalogue
 r.get("/products",w(async(q,s)=>{const m=has(q.user.role,"margin"),{rows}=await pool.query("SELECT p.*,(SELECT COALESCE(sum(qty),0) FROM lots WHERE product_id=p.id AND status='available' AND expiry>=CURRENT_DATE)::int AS stock FROM products p WHERE pharmacy_id=$1 AND active ORDER BY name",[q.user.ph]);s.json(rows.map(p=>m?p:{...p,cost:undefined}))}));
@@ -144,7 +167,7 @@ const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.color,p.rate,p.active,p.creat
   "(SELECT max(created_at) FROM sales WHERE pharmacy_id=p.id) AS last_sale FROM pharmacies p";
 r.get("/admin/pharmacies",sa,w(async(q,s)=>s.json((await pool.query(PSTAT+" ORDER BY p.name")).rows)));
 const CONTACT=b=>{const t=k=>String(b[k]??"").trim()||null,e=t("contact_email");if(e&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))throw err(400,"E-mail de la pharmacie invalide");return{contact_email:e&&e.toLowerCase(),phone:t("phone"),city:t("city"),tax_id:t("tax_id")}};
-r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||2350),ct=CONTACT(b);
+r.post("/admin/pharmacies",sa,w(async(q,s)=>{const b=q.body,rate=+(b.rate||(await platform()).rate),ct=CONTACT(b);
   if(!b.name||!b.address||!b.adminName||!b.email||String(b.password||"").length<8||!(rate>0&&rate<1e7))throw err(400,"Saisissez le nom, l'adresse, le taux, le nom de l'administrateur, son e-mail et un mot de passe d'au moins 8 caractères");
   const id=await tx(async c=>{const p=(await c.query("INSERT INTO pharmacies(name,address,color,rate,logo,contact_email,phone,city,tax_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",[b.name,b.address,hex(b.color),rate,b.logo||null,ct.contact_email,ct.phone,ct.city,ct.tax_id])).rows[0].id;
     await c.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,'admin')",[p,b.adminName,b.email.toLowerCase(),await bcrypt.hash(b.password,12)]);
@@ -174,8 +197,17 @@ r.get("/admin/pharmacies/:id",sa,w(async(q,s)=>{const id=+q.params.id,one=async 
 r.patch("/admin/users/:id",sa,w(async(q,s)=>{const x=(await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[!!q.body.active,q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
   await audit(null,ADM(q,x.pharmacy_id),"ADMIN_USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
 r.post("/admin/users/:id/password",sa,w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
-  const x=(await pool.query("UPDATE users SET pass_hash=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[await bcrypt.hash(q.body.password,12),q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
+  const x=(await pool.query("UPDATE users SET pass_hash=$1,token_version=token_version+1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[await bcrypt.hash(q.body.password,12),q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
   await audit(null,ADM(q,x.pharmacy_id),"ADMIN_PASSWORD_RESET","user",{id:+q.params.id});s.json({ok:true})}));
 r.get("/admin/sales",sa,w(async(q,s)=>s.json((await pool.query("SELECT s.id,s.total,s.subtotal,s.discount_pct,s.payment_method,s.created_at,p.id AS pharmacy_id,p.name AS pharmacy,p.rate,u.name AS cashier,(SELECT json_agg(json_build_object('product',pr.name,'qty',i.qty,'price',i.price)) FROM sale_items i JOIN products pr ON pr.id=i.product_id WHERE i.sale_id=s.id) AS items FROM sales s JOIN pharmacies p ON p.id=s.pharmacy_id JOIN users u ON u.id=s.user_id WHERE ($1::int IS NULL OR s.pharmacy_id=$1) ORDER BY s.id DESC LIMIT 200",[PF(q)])).rows)));
 r.get("/admin/audit",sa,w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.detail,a.created_at,p.name AS pharmacy,p.rate,u.name AS user FROM audit_log a LEFT JOIN pharmacies p ON p.id=a.pharmacy_id LEFT JOIN users u ON u.id=a.user_id WHERE ($1::int IS NULL OR a.pharmacy_id=$1) ORDER BY a.id DESC LIMIT 200",[PF(q)])).rows)));
+r.get("/admin/platform",sa,w(async(q,s)=>s.json(await platform())));
+r.put("/admin/platform",sa,w(async(q,s)=>{const b=q.body,name=String(b.name||"").trim(),address=String(b.address||"").trim(),rate=+b.rate;
+  if(!name||name.length>60)throw err(400,"Saisissez le nom de la plateforme (60 caractères maximum)");
+  if(address.length>120)throw err(400,"Le sous-titre est trop long (120 caractères maximum)");
+  if(!(rate>0&&rate<1e7))throw err(400,"Taux de change invalide");if(!logoOk(b.logo))throw err(400,"Logo invalide (PNG ou JPEG, 300 Ko maximum)");
+  const old=await platform(),v={name,address:address||SAPH.address,logo:b.logo||null,color:hex(b.color),rate};
+  await pool.query("INSERT INTO platform_settings(key,value) VALUES('branding',$1) ON CONFLICT(key) DO UPDATE SET value=$1,updated_at=now()",[v]);
+  const ch=Object.fromEntries(Object.keys(v).filter(k=>k!=="logo"&&v[k]!==old[k]).map(k=>[k,{old:old[k],new:v[k]}]));if(v.logo!==old.logo)ch.logo="modifié";
+  if(Object.keys(ch).length)await audit(null,q,"PLATFORM_UPDATED","platform",ch);s.json(v)}));
 module.exports=r;

@@ -18,8 +18,9 @@ const can=p=>(q,s,n)=>has(q.user.role,p)?n():n(err(403,"Vous n'avez pas la permi
 const canAny=(...ps)=>(q,s,n)=>ps.some(p=>has(q.user.role,p))?n():n(err(403,"Vous n'avez pas la permission d'effectuer cette action"));
 const auth=async(q,s,n)=>{let u;try{u=jwt.verify((q.headers.authorization||"").slice(7),process.env.JWT_SECRET)}catch{return n(err(401,"Veuillez vous connecter"))}
   // contrôle en direct : compte désactivé, rôle modifié ou pharmacie suspendue prennent effet immédiatement
-  try{const x=(await pool.query("SELECT u.active,u.role,p.active AS pharmacy_active FROM users u LEFT JOIN pharmacies p ON p.id=u.pharmacy_id WHERE u.id=$1",[u.id])).rows[0];
+  try{const x=(await pool.query("SELECT u.active,u.role,u.token_version,p.active AS pharmacy_active FROM users u LEFT JOIN pharmacies p ON p.id=u.pharmacy_id WHERE u.id=$1",[u.id])).rows[0];
     if(!x||!x.active)return n(err(401,"Compte désactivé. Contactez votre administrateur."));
+    if((u.v||0)!==x.token_version)return n(err(401,"Votre mot de passe a été modifié. Reconnectez-vous."));   // jeton émis avant un changement de mot de passe
     if(x.role!=="superadmin"&&!x.pharmacy_active)return n(err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme."));
     u.role=x.role}catch(e){return n(e)}
   q.user=u;n()};

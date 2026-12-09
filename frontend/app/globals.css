@@ -414,3 +414,34 @@ aside .sa-tag{margin-bottom:12px}
 .act-doc .receipt.inv{margin:0}
 @media(max-width:700px){.act-main{padding:10px}.act-am b{font-size:13.5px}.act-det{padding:4px 10px 12px}}
 @media print{.act-filters,.chips{display:none}}
+
+/* ===== Configuration / mon compte ===== */
+.fgrid{display:grid;gap:14px}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--mu);min-width:0}
+.fld input:not([type=color]):not([type=file]){width:100%;color:var(--tx);font-weight:400}
+.fld small{font-weight:400;font-size:12px;color:var(--mu)}
+.fld input[type=color]{width:64px;padding:2px;min-height:40px;cursor:pointer}
+.fld-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.acc-head{display:flex;align-items:center;gap:14px;margin-bottom:16px;padding:12px 14px;border-radius:14px;background:var(--hover)}
+.acc-head>div{display:flex;flex-direction:column;min-width:0}
+.acc-head small{color:var(--mu);word-break:break-all}
+.avatar{width:48px;height:48px;border-radius:14px;background:var(--ac);color:var(--pt,#fff);display:grid;place-items:center;font-weight:800;font-size:17px;flex:none}
+.pw-meter>div{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.pw-meter i{height:6px;border-radius:3px;background:var(--bd)}
+.pw-meter span{display:block;margin-top:5px;font-size:12px;color:var(--mu)}
+.pw-meter.l1 i:nth-child(-n+1){background:#dc2626}
+.pw-meter.l2 i:nth-child(-n+2){background:#d97706}
+.pw-meter.l3 i:nth-child(-n+3){background:#65a30d}
+.pw-meter.l4 i{background:#16a34a}
+.rules{list-style:none;margin:14px 0 4px;padding:0;display:grid;gap:6px;font-size:13px;color:var(--mu)}
+.rules li{display:flex;gap:8px;align-items:flex-start}
+.rules i{font-style:normal;width:16px;text-align:center;flex:none}
+.rules li.ok{color:#16a34a}
+.plat{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(220px,1fr);gap:24px;align-items:start}
+.plat-prev{border:1px dashed var(--bd2);border-radius:14px;padding:14px}
+.plat-side{margin-top:8px;border-radius:14px;padding:18px 16px;background:var(--pc,#0a0a0a);color:#fff;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.plat-side img{max-width:56px;max-height:56px;border-radius:10px;background:#fff;padding:4px}
+.plat-side .avatar{background:rgba(255,255,255,.22)!important}
+.plat-side small{opacity:.8}
+.plat-side em{font-style:normal;font-size:11px;font-weight:700;background:rgba(255,255,255,.22);padding:2px 10px;border-radius:999px;margin-top:4px}
+@media(max-width:800px){.plat{grid-template-columns:1fr}}

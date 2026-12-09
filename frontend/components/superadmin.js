@@ -1,9 +1,9 @@
 "use client";
 import {useState} from "react";
 import {api,money,fmtFc,fcAt,PAY,ROLE,ACT,tr,shrinkLogo} from "../lib/api";
-import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";import {Icon} from "./Icons";
+import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";import {Icon} from "./Icons";import {Account} from "./account";
 
-export const SA_NAV=[{k:"sa_ph",i:"store",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",i:"swap",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",i:"shield",t:"Audit global",roles:["superadmin"]}];
+export const SA_NAV=[{k:"sa_ph",i:"store",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",i:"swap",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",i:"shield",t:"Audit global",roles:["superadmin"]},{k:"sa_conf",i:"sliders",t:"Configuration",roles:["superadmin"]}];
 
 // Chaque pharmacie a son propre taux : les totaux en FC sont la somme des montants convertis pharmacie par pharmacie.
 const sum=(rows,k)=>rows.reduce((s,r)=>s+(+r[k]||0),0);
@@ -82,7 +82,7 @@ const HeroArt=()=><svg className="hero-art" viewBox="0 0 320 180" aria-hidden="t
   <g transform="translate(270 118)"><rect x="-30" y="-30" width="60" height="60" rx="14" fill="#fff"/><path d="M0-17v34M-17 0h34" stroke="var(--ac)" strokeWidth="11" strokeLinecap="round"/></g>
   <g transform="translate(180 150) rotate(20)"><rect x="-34" y="-14" width="34" height="28" rx="14" fill="var(--ac)" opacity=".9"/><rect x="0" y="-14" width="34" height="28" rx="14" fill="#fff" opacity=".9"/></g></svg>;
 function Pharmacies({me}){
-  const[sel,setSel]=useState(null),[ps,load]=useLoad("/admin/pharmacies"),[f,setF]=useState({rate:2350}),[q,setQ]=useState(""),[m,act]=useAct();
+  const[sel,setSel]=useState(null),[ps,load]=useLoad("/admin/pharmacies"),[f,setF]=useState({rate:me.pharmacy.rate||2350}),[q,setQ]=useState(""),[m,act]=useAct();
   if(sel)return <Detail id={sel} back={()=>{setSel(null);load()}}/>;
   const rows=ps||[],shown=rows.filter(p=>(p.name+" "+(p.city||"")+" "+(p.address||"")).toLowerCase().includes(q.trim().toLowerCase())),
     first=(me?.user?.name||"").split(" ")[0],today=new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,c=>c.toUpperCase());
@@ -118,7 +118,7 @@ function Pharmacies({me}){
       <div className="f"><input placeholder="Ville" {...bind(f,setF,"city")}/><input placeholder="Téléphone" {...bind(f,setF,"phone")}/><input type="email" placeholder="E-mail de la pharmacie (facultatif)" {...bind(f,setF,"contact_email")}/><input placeholder="N° d'identification (RCCM / impôt)" {...bind(f,setF,"tax_id")}/></div>
       <div className="f"><label className="mu">Logo (facultatif) : <input type="file" accept="image/png,image/jpeg" onChange={e=>e.target.files[0]&&shrinkLogo(e.target.files[0],l=>setF({...f,logo:l}))}/></label></div>
       <div className="f"><input placeholder="Nom de l'administrateur" {...bind(f,setF,"adminName")}/><input type="email" placeholder="E-mail de l'administrateur" {...bind(f,setF,"email")}/><input type="password" placeholder="Mot de passe (8+)" {...bind(f,setF,"password")}/>
-        <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies",{body:f});setF({rate:2350});load()},"Pharmacie créée")}>Créer la pharmacie</button></div></div></>}
+        <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies",{body:f});setF({rate:me.pharmacy.rate||2350});load()},"Pharmacie créée")}>Créer la pharmacie</button></div></div></>}
 function PharmacyFilter({value,onChange}){const[ps]=useLoad("/admin/pharmacies");
   return <select value={value} onChange={e=>onChange(e.target.value)}><option value="">Toutes les pharmacies</option>{(ps||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>}
 
@@ -133,4 +133,4 @@ function Audit(){
   return <><div className="bar"><PharmacyFilter value={ph} onChange={setPh}/><span className="mu">Les 200 dernières actions</span></div>
     <div className="card"><Tbl head={["Heure","Pharmacie","Utilisateur","Action","Détail"]} rows={(rows||[]).map(x=>[dt(x.created_at),x.pharmacy||"Plateforme",x.user||"—",tr(ACT,x.action),det(x.action,x.detail,x.rate)])}/></div></>}
 
-export const SA_VIEWS={sa_ph:Pharmacies,sa_sales:Sales,sa_audit:Audit};
+export const SA_VIEWS={sa_ph:Pharmacies,sa_sales:Sales,sa_audit:Audit,sa_conf:Account};

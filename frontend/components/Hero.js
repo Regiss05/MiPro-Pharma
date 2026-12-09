@@ -26,7 +26,8 @@ export const DESC={
   audit:"Qui a fait quoi, et quand : toutes les actions sensibles sont tracées.",
   set:"Identité de la pharmacie, taux de change et personnel.",
   sa_sales:"Les dernières ventes de toutes les pharmacies de la plateforme.",
-  sa_audit:"Les dernières actions sur toute la plateforme."
+  sa_audit:"Les dernières actions sur toute la plateforme.",
+  sa_conf:"Votre profil, votre mot de passe et l'identité de la plateforme."
 };
 const today=()=>new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,c=>c.toUpperCase());
 

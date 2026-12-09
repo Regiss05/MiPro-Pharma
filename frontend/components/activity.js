@@ -14,7 +14,7 @@ const CATS=[
   {k:"returns",t:"Retours",i:"undo",tone:"red",re:/^RETURN_/},
   {k:"stock",t:"Stock et achats",i:"package",tone:"violet",re:/^(STOCK_|GOODS_|LOT_|PO_|SUPPLIER_CREATED)/},
   {k:"data",t:"Produits et clients",i:"pill",tone:"a",re:/^(PRODUCT_|PRICE_|WHOLESALE_PRICE|CUSTOMER_)/},
-  {k:"admin",t:"Administration",i:"sliders",tone:"a",re:/^(USER_|SETTINGS_)/},
+  {k:"admin",t:"Administration",i:"sliders",tone:"a",re:/^(USER_|SETTINGS_|ACCOUNT_|PASSWORD_|PLATFORM_)/},
   {k:"login",t:"Connexions",i:"id",tone:"a",re:/^LOGIN$/}
 ];
 const catOf=a=>CATS.find(c=>c.re.test(a))||{k:"other",t:"Autre",i:"chart",tone:"a"};
@@ -23,12 +23,12 @@ const catOf=a=>CATS.find(c=>c.re.test(a))||{k:"other",t:"Autre",i:"chart",tone:"
 const LBL={id:"N°",total:"Total",amount:"Montant",paid:"Payé",paymentMethod:"Mode de paiement",method:"Mode de paiement",discountPct:"Remise (%)",customer:"Client",supplier:"Fournisseur",
   ref:"Référence",number:"Numéro",invoiceNo:"N° de facture fournisseur",invoice:"Facture",reason:"Motif",qty:"Quantité",lot:"Lot",old:"Avant",new:"Après",name:"Nom",category:"Catégorie",
   expected:"Attendu en caisse",counted:"Compté",difference:"Écart",disposition:"Sort des produits",credit:"Crédit",allocations:"Répartition",override:"Dérogation",role:"Rôle",active:"Actif",
-  creditLimit:"Plafond de crédit",paymentTermsDays:"Délai de paiement (jours)",productId:"Produit n°",price:"Prix",receivedBy:"Reçu par",rate:"Taux",lines:"Lignes"};
+  email:"E-mail",address:"Sous-titre",color:"Couleur",logo:"Logo",creditLimit:"Plafond de crédit",paymentTermsDays:"Délai de paiement (jours)",productId:"Produit n°",price:"Prix",receivedBy:"Reçu par",rate:"Taux",lines:"Lignes"};
 const SUM=["customer","supplier","number","ref","invoiceNo","name","lot","category","paymentMethod","method"];
 const fmt=(a,k,v)=>v===true?"Oui":v===false?"Non":v===null||v===undefined?"-":
   typeof v==="number"&&(MK[a]||[]).includes(k)?both(v):
   k==="paymentMethod"||k==="method"?tr(PAY,v):
-  typeof v==="object"?JSON.stringify(v):String(v);
+  typeof v==="object"?(v&&"old" in v&&"new" in v?v.old+" → "+v.new:JSON.stringify(v)):String(v);
 const amountOf=x=>{const d=x.detail||{};return d.total??d.amount??d.credit??null};
 const summary=x=>{const d=x.detail||{};return SUM.map(k=>[k,d[k]]).filter(([,v])=>v!==undefined&&v!==null&&v!==""&&typeof v!=="object").map(([k,v])=>k==="paymentMethod"||k==="method"?tr(PAY,v):String(v)).slice(0,3).join(" · ")};
 const dayKey=s=>new Date(s).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,c=>c.toUpperCase());
