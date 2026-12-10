@@ -118,7 +118,8 @@ aside button:focus-visible{outline-color:#fff}
 @keyframes auDash{to{stroke-dashoffset:-320}}
 @media(prefers-reduced-motion:reduce){.au-float,.au-ecg{animation:none}}
 .au-copy{position:relative;z-index:2;padding:44px 56px 8px;max-width:600px;flex:none}
-.au-brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;letter-spacing:-.01em}
+.au-brand{display:flex;align-items:center}
+.au-brand img{display:block;width:150px;height:auto;filter:drop-shadow(0 4px 14px rgba(0,0,0,.25))}
 .au-mark{width:40px;height:40px;border-radius:12px;background:var(--ac);display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .au-copy h1{font-size:44px;line-height:1.08;letter-spacing:-.03em;margin:30px 0 12px;font-weight:800}
 .au-lead{font-size:17px;line-height:1.55;color:rgba(255,255,255,.82);margin:0 0 20px;max-width:440px}
@@ -141,7 +142,7 @@ aside button:focus-visible{outline-color:#fff}
 @media(max-height:780px) and (min-width:901px){.au-pts{display:none}.au-copy h1{font-size:38px;margin-top:22px}}
 @media(max-width:900px){
   .auth{grid-template-columns:1fr;grid-template-rows:auto 1fr}
-  .au-art{min-height:0;height:240px}.au-copy{padding:24px 22px;max-width:66%}.au-brand{font-size:17px;gap:10px;white-space:nowrap}.au-mark{width:34px;height:34px}.au-copy h1{font-size:22px;margin:16px 0 0}.au-lead,.au-pts{display:none}
+  .au-art{min-height:0;height:240px}.au-copy{padding:24px 22px;max-width:66%}.au-brand img{width:104px}.au-copy h1{font-size:22px;margin:16px 0 0}.au-lead,.au-pts{display:none}
   .au-scene{position:absolute;right:-96px;bottom:-34px;width:290px;height:230px;opacity:.95}.au-form{align-items:flex-start;padding:0 16px 32px;margin-top:-34px;position:relative;z-index:3}
   .auth .card{padding:28px 22px 22px}
 }
@@ -455,3 +456,16 @@ aside .sa-tag{margin-bottom:12px}
 .edit-card.wide{background:var(--sf)}
 .edit-card>b{display:block;margin-bottom:8px}
 .edit-card .bar{margin-bottom:10px}
+
+
+/* ===== Identité MiPro ===== */
+.auth .au-card-mark{width:64px;height:64px;object-fit:contain;background:none;border:0;border-radius:0;margin-bottom:10px}
+.au-powered{display:flex;align-items:center;justify-content:center;gap:7px;margin:16px 0 0;font-size:12px;color:var(--mu)}
+.au-powered img{width:18px;height:18px}
+.au-powered b{color:var(--tx)}
+aside .logo.brand{background:none;border:0;border-radius:0;object-fit:contain;width:46px;height:46px}
+aside .powered{display:flex;align-items:center;gap:8px;margin:14px 8px 4px;font-size:11.5px;opacity:.75}
+aside .powered img{width:20px;height:20px}
+aside .powered b{color:#fff}
+@media(max-width:900px){aside .powered{display:none}}
+@media print{aside .powered,.au-powered{display:none}}

@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";import {api,applyBrand,shrinkLogo} from "../lib/api";import {ThemePicker} from "./ThemePicker";import {AuthArt} from "./AuthArt";
+import {useEffect,useState} from "react";import {api,applyBrand,shrinkLogo} from "../lib/api";import {ThemePicker} from "./ThemePicker";import {AuthArt} from "./AuthArt";import {BRAND} from "./brand";
 export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState({color:"#0a7a6a"}),[e,setE]=useState(""),[logo,setLogo]=useState(""),[show,setShow]=useState(false);
   useEffect(()=>{document.title="MiPro-PHARMA";api("/auth/status").then(s=>{setSt(s);if(s.pharmacy)applyBrand(s.pharmacy)})},[]);
   const set=k=>({value:f[k]||"",onChange:x=>setF({...f,[k]:x.target.value})});
@@ -9,13 +9,13 @@ export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState(
   const ph=st.pharmacy;
   return <div className="auth">
     <section className="au-art">
-      <div className="au-copy"><div className="au-brand"><span className="au-mark"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="#fff" strokeWidth="3.4" strokeLinecap="round"/></svg></span>MiPro-PHARMA</div>
+      <div className="au-copy"><div className="au-brand"><img src={BRAND.logoWhite} alt="MiPro, Millennium Project"/></div>
         <h1>Votre pharmacie,<br/>simplement.</h1>
         <p className="au-lead">Ventes, stock par lot, caisse, factures de gros et suivi du crédit : tout au même endroit.</p>
         <ul className="au-pts"><li>Point de vente rapide et caisse sécurisée</li><li>Alertes de péremption et stock par lot</li><li>Factures de gros, devis et suivi des clients</li></ul></div>
       <div className="au-scene"><AuthArt/></div></section>
     <section className="au-form"><form className="card" onSubmit={x=>{x.preventDefault();go()}}>
-      {ph?.logo&&<img className="logo" src={ph.logo} alt=""/>}
+      {ph?.logo?<img className="logo" src={ph.logo} alt=""/>:<img className="logo au-card-mark" src={BRAND.mark} alt=""/>}
       <h2>{st.setup?"Configurez votre pharmacie":(ph?.name||"Bienvenue")}</h2>
       <p className="au-sub">{st.setup?"Ces informations apparaissent dans le menu et sur les factures. Vous pourrez les modifier plus tard dans les Paramètres.":"Connectez-vous à votre espace."}</p>
       {st.setup&&<>
@@ -26,4 +26,4 @@ export function Auth({onDone}){const[st,setSt]=useState(null),[f,setF]=useState(
       <div className="au-pw"><input type={show?"text":"password"} placeholder={st.setup?"Mot de passe (8 caractères min.)":"Mot de passe"} autoComplete={st.setup?"new-password":"current-password"} {...set("password")}/>
         <button type="button" className="au-eye" onClick={()=>setShow(!show)} aria-label={show?"Masquer le mot de passe":"Afficher le mot de passe"}>{show?"Masquer":"Afficher"}</button></div>
       {e&&<p className="err">{e}</p>}<button className="btn" type="submit">{st.setup?"Créer la pharmacie":"Se connecter"}</button>
-      <ThemePicker/>{!st.setup&&<p className="au-foot">Besoin d'un compte ? Contactez l'administrateur de votre pharmacie.</p>}</form></section></div>}
+      <ThemePicker/><p className="au-powered"><img src={BRAND.mark} alt=""/>Propulsé par <b>MiPro</b> · Millennium Project</p>{!st.setup&&<p className="au-foot">Besoin d'un compte ? Contactez l'administrateur de votre pharmacie.</p>}</form></section></div>}
