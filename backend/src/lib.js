@@ -5,7 +5,7 @@ const mem=new Map(),memRedis={async get(k){const e=mem.get(k);return e&&e.x>Date
 const redis=process.env.REDIS_URL?new Redis(process.env.REDIS_URL):memRedis;
 const err=(status,message)=>Object.assign(new Error(message),{status});
 const tx=async fn=>{const c=await pool.connect();try{await c.query("BEGIN");const r=await fn(c);await c.query("COMMIT");return r}catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}};
-const audit=(c,q,action,entity,detail)=>(c||pool).query("INSERT INTO audit_log(pharmacy_id,user_id,action,entity,detail,ip) VALUES($1,$2,$3,$4,$5,$6)",[q.user.ph,q.user.id,action,entity||null,detail||{},q.ip]);
+const audit=(c,q,action,entity,detail)=>(c||pool).query("INSERT INTO audit_log(pharmacy_id,user_id,action,entity,detail,ip) VALUES($1,$2,$3,$4,$5,$6)",[q.user.ph,q.user.id,action,entity||null,q.user.sa?{...(detail||{}),via:"super administrateur"}:(detail||{}),q.ip]);
 const PERMS={superadmin:[],admin:["*"],
   pharmacist:["dashboard","sell","cash","discount_big","product_write","stock_read","stock_adjust","audit","margin","wholesale","receivables","returns","reports","lot_release","credit_override","invoice_cancel"],
   cashier:["sell","cash","receivables"],
@@ -22,7 +22,10 @@ const auth=async(q,s,n)=>{let u;try{u=jwt.verify((q.headers.authorization||"").s
     if(!x||!x.active)return n(err(401,"Compte désactivé. Contactez votre administrateur."));
     if((u.v||0)!==x.token_version)return n(err(401,"Votre mot de passe a été modifié. Reconnectez-vous."));   // jeton émis avant un changement de mot de passe
     if(x.role!=="superadmin"&&!x.pharmacy_active)return n(err(403,"Cette pharmacie est suspendue. Contactez l'administrateur de la plateforme."));
-    u.role=x.role}catch(e){return n(e)}
+    u.role=x.role;
+    // le super administrateur peut ouvrir une pharmacie (en-tête X-Pharmacy) : il agit alors comme son administrateur, en son propre nom
+    const ws=q.headers["x-pharmacy"];
+    if(ws&&x.role==="superadmin"){const pid=+ws;if(!(pid>0&&(await pool.query("SELECT 1 FROM pharmacies WHERE id=$1",[pid])).rows[0]))return n(err(404,"Pharmacie introuvable"));u.ph=pid;u.role="admin";u.sa=true}}catch(e){return n(e)}
   q.user=u;n()};
 const money=x=>Math.round(x*100)/100;
 const move=(c,ph,pid,lot,type,qty,ref,uid,reason)=>c.query("INSERT INTO stock_movements(pharmacy_id,product_id,lot_id,type,qty,ref,user_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[ph,pid,lot,type,qty,ref,uid,reason||null]);

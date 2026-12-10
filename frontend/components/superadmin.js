@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 import {api,money,fmtFc,fcAt,PAY,ROLE,ACT,tr,shrinkLogo} from "../lib/api";
-import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";import {Icon} from "./Icons";import {Account} from "./account";
+import {useLoad,useAct,Msg,bind,Tbl,det,dt} from "./ui";import {Icon} from "./Icons";import {Account} from "./account";import {Activity} from "./activity";import {Doc} from "./depot";
 
 export const SA_NAV=[{k:"sa_ph",i:"store",t:"Pharmacies",roles:["superadmin"]},{k:"sa_sales",i:"swap",t:"Transactions",roles:["superadmin"]},{k:"sa_audit",i:"shield",t:"Audit global",roles:["superadmin"]},{k:"sa_conf",i:"sliders",t:"Configuration",roles:["superadmin"]}];
 
@@ -19,18 +19,21 @@ const Logo=({src,name,size=44})=>src?<img className="logo" src={src} alt="" styl
 const Info=({k,v})=><div className="row"><span className="mu">{k}</span><span style={{textAlign:"right"}}>{v}</span></div>;
 const days=s=>s?dt(s):"Aucune";
 
-function Detail({id,back}){
-  const[d,load]=useLoad("/admin/pharmacies/"+id),[m,act]=useAct(),[rate,setRate]=useState(null),[ed,setEd]=useState(null);
+function Detail({id,back,enter,me}){
+  const[d,load]=useLoad("/admin/pharmacies/"+id),[m,act]=useAct(),[rate,setRate]=useState(null),[ed,setEd]=useState(null),[eu,setEu]=useState(null),[au,setAu]=useState(null),[iv,setIv]=useState(null);
   if(!d)return <><button className="btn g sm" onClick={back}>← Retour</button><p>Chargement…</p></>;
   const p=d.pharmacy,R=p.rate,rt=rate??p.rate;
   const toggle=()=>{if(p.active&&!window.confirm(`Suspendre « ${p.name} » ? Ses utilisateurs ne pourront plus se connecter.`))return;
     act(async()=>{await api("/admin/pharmacies/"+id,{method:"PATCH",body:{active:!p.active}});load()},p.active?"Pharmacie suspendue":"Pharmacie réactivée")};
   const toggleUser=u=>act(async()=>{await api("/admin/users/"+u.id,{method:"PATCH",body:{active:!u.active}});load()},u.active?"Utilisateur désactivé":"Utilisateur activé");
+  const openInv=async i=>{try{setIv({loading:true,id:i});setIv({id:i,d:await api("/invoices/"+i,{headers:{"X-Pharmacy":String(id)}})});setTimeout(()=>document.getElementById("inv-view")?.scrollIntoView({behavior:"smooth"}),50)}catch(e){setIv(null);window.alert(e.message)}};
+  const roles=Object.keys(ROLE).filter(r=>r!=="superadmin"),count=d.users.reduce((a,u)=>{a[u.role]=(a[u.role]||0)+1;return a},{});
   const pw=u=>{const x=window.prompt(`Nouveau mot de passe pour ${u.name} (8 caractères minimum)`);if(x)act(async()=>{await api(`/admin/users/${u.id}/password`,{body:{password:x}})},"Mot de passe réinitialisé")};
   return <>
     <div className="bar"><div className="f"><button className="btn g sm" onClick={back}>← Retour</button><h2>{p.name}</h2><Badge on={p.active}/></div>
-      <button className={"btn sm"+(p.active?" g":"")} onClick={toggle}>{p.active?"Suspendre la pharmacie":"Réactiver la pharmacie"}</button></div>
+      <span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>enter(id)}><Icon n="store" size={15}/> Ouvrir la pharmacie</button><button className={"btn sm"+(p.active?" g":"")} onClick={toggle}>{p.active?"Suspendre la pharmacie":"Réactiver la pharmacie"}</button></span></div>
     <p className="mu" style={{marginTop:-8}}>{p.address} · créée le {new Date(p.created_at).toLocaleDateString("fr-FR")} · dernière vente : {days(p.last_sale)}</p>
+    <p className="mu">« Ouvrir la pharmacie » vous donne tous les écrans et tous les droits de son administrateur (ventes, stock, factures, personnel, paramètres). Vos actions sont enregistrées à votre nom.</p>
     <Msg m={m}/>
     <div className="card"><div className="bar" style={{marginBottom:8}}><h3 style={{margin:0}}>Informations de la pharmacie</h3>
         {!ed&&<button className="btn g sm" onClick={()=>setEd({name:p.name,address:p.address,city:p.city||"",phone:p.phone||"",contact_email:p.contact_email||"",tax_id:p.tax_id||""})}>Modifier</button>}</div>
@@ -61,12 +64,17 @@ function Detail({id,back}){
         <KpiAt label="Dépenses totales" n={p.expenses_total} rate={R}/></div></div>
     <div className="card"><h3>Taux de change</h3><div className="f"><label>1 $ = <input type="number" min="1" step="any" style={{width:110}} value={rt} onChange={e=>setRate(e.target.value)}/> FC</label>
       <button className="btn" onClick={()=>act(async()=>{await api("/admin/pharmacies/"+id,{method:"PATCH",body:{rate:+rt}});setRate(null);load()},"Taux enregistré")}>Enregistrer</button></div></div>
-    <div className="card"><h3>Personnel</h3><Tbl head={["Nom","E-mail","Rôle","Statut","Actions"]} rows={d.users.map(u=>[u.name,u.email,tr(ROLE,u.role),u.active?"Actif":"Désactivé",
-      <span className="f" style={{margin:0}}><button className="btn g sm" onClick={()=>toggleUser(u)}>{u.active?"Désactiver":"Activer"}</button><button className="btn g sm" onClick={()=>pw(u)}>Nouveau mot de passe</button></span>])}/></div>
+    <div className="card"><div className="sec-h"><span className="kt-ic t-violet"><Icon n="users" size={20}/></span><div><h3>Personnel et rôles</h3><p className="mu">{d.users.length} compte{d.users.length>1?"s":""} : {Object.entries(count).map(([r,n])=>n+" "+tr(ROLE,r).toLowerCase()).join(" · ")}</p></div></div>
+      <Tbl head={["Nom","E-mail","Rôle","Statut","Actions"]} rows={d.users.map(u=>[u.name,u.email,tr(ROLE,u.role),u.active?"Actif":"Désactivé",
+      <span className="f" style={{margin:0}}><button className="btn g sm" onClick={()=>{setEu({id:u.id,name:u.name,email:u.email,role:u.role});setAu(null)}}>Modifier</button><button className="btn g sm" onClick={()=>{setAu(u);setEu(null)}}>Activité</button><button className="btn g sm" onClick={()=>toggleUser(u)}>{u.active?"Désactiver":"Activer"}</button><button className="btn g sm" onClick={()=>pw(u)}>Nouveau mot de passe</button></span>])}/>
+      {eu&&<div className="edit-card"><b>Modifier le compte</b><div className="f"><input placeholder="Nom complet" {...bind(eu,setEu,"name")}/><input type="email" placeholder="E-mail de connexion" {...bind(eu,setEu,"email")}/><select {...bind(eu,setEu,"role")}>{roles.map(r=><option key={r} value={r}>{tr(ROLE,r)}</option>)}</select>
+        <button className="btn" onClick={()=>act(async()=>{await api("/admin/users/"+eu.id,{method:"PATCH",body:{name:eu.name,email:eu.email,role:eu.role}});setEu(null);load()},"Compte modifié")}>Enregistrer</button><button className="btn g" onClick={()=>setEu(null)}>Annuler</button></div></div>}
+      {au&&<div className="edit-card wide"><div className="bar"><b>Activité de {au.name} ({tr(ROLE,au.role)})</b><button className="btn g sm" onClick={()=>setAu(null)}>Fermer</button></div><Activity key={au.id} me={{user:{name:au.name,role:au.role},pharmacy:p}} can={()=>true} uid={au.id} ph={id}/></div>}</div>
     <div className="card"><h3>Dernières ventes</h3>{d.sales.length?<Tbl head={["Facture","Date","Caissier","Paiement","Remise","Total"]} rows={d.sales.map(x=>["S-"+x.id,dt(x.created_at),x.cashier,tr(PAY,x.payment_method),+x.discount_pct?x.discount_pct+" %":"—",<Two v={x.total} rate={R}/>])}/>:<p className="mu">Aucune vente.</p>}</div>
     <div className="card"><h3>Ventes par mode de paiement</h3>{d.by_method.length?<Tbl head={["Mode","Ventes","Total"]} rows={d.by_method.map(x=>[tr(PAY,x.payment_method),x.n,<Two v={x.total} rate={R}/>])}/>:<p className="mu">Aucune vente.</p>}</div>
     <div className="card"><h3>Clients et soldes (vente en gros)</h3>{d.customers.length?<Tbl head={["Client","Type","Limite de crédit","Solde dû","Dont en retard"]} rows={d.customers.map(c=>[c.name,c.type,<Two v={c.credit_limit} rate={R}/>,<Two v={c.balance} rate={R}/>,+c.overdue?<Two v={c.overdue} rate={R}/>:"—"])}/>:<p className="mu">Aucun client.</p>}</div>
-    <div className="card"><h3>Dernières factures de gros</h3>{d.invoices.length?<Tbl head={["N°","Date","Client","Statut","Échéance","Total","Payé","Reste"]} rows={d.invoices.map(i=>["F-"+i.number,dt(i.created_at),i.customer,i.status==="cancelled"?"Annulée":"Émise",i.due_date,<Two v={i.total} rate={R}/>,<Two v={i.paid} rate={R}/>,i.status==="cancelled"?"—":<Two v={Math.max(0,i.total-i.credited-i.paid)} rate={R}/>])}/>:<p className="mu">Aucune facture.</p>}</div>
+    <div className="card"><h3>Dernières factures de gros</h3>{d.invoices.length?<Tbl head={["N°","Date","Client","Statut","Échéance","Total","Payé","Reste",""]} rows={d.invoices.map(i=>["F-"+i.number,dt(i.created_at),i.customer,i.status==="cancelled"?"Annulée":"Émise",i.due_date,<Two v={i.total} rate={R}/>,<Two v={i.paid} rate={R}/>,i.status==="cancelled"?"—":<Two v={Math.max(0,i.total-i.credited-i.paid)} rate={R}/>,<button className="btn g sm" onClick={()=>openInv(i.id)}>Voir</button>])}/>:<p className="mu">Aucune facture.</p>}
+      {iv&&<div id="inv-view" className="edit-card wide"><div className="bar"><b>Facture complète</b><button className="btn g sm" onClick={()=>setIv(null)}>Fermer</button></div>{iv.d?<Doc d={iv.d} me={{pharmacy:p}} mode="invoice"/>:<p className="mu">Chargement…</p>}</div>}</div>
     <div className="card"><h3>Dettes fournisseurs à payer</h3>{d.supplier_debts.length?<Tbl head={["Fournisseur","Facture","Échéance","Total","Payé","Reste à payer"]} rows={d.supplier_debts.map(x=>[x.supplier,x.invoice_no,<>{x.due_date}{x.overdue&&<div className="mu">En retard</div>}</>,<Two v={x.total} rate={R}/>,<Two v={x.paid} rate={R}/>,<Two v={x.outstanding} rate={R}/>])}/>:<p className="mu">Aucune dette fournisseur.</p>}</div>
     <div className="card"><h3>Dépenses récentes</h3>{d.expenses.length?<Tbl head={["Date","Catégorie","Note","Saisi par","Montant"]} rows={d.expenses.map(x=>[x.spent_on,x.category,x.note||"—",x.user,<Two v={x.amount} rate={R}/>])}/>:<p className="mu">Aucune dépense.</p>}</div>
     <div className="two"><div className="card"><h3>À réapprovisionner</h3>{d.low.map(x=><div className="row" key={x.name}><span>{x.name}</span><span>{x.stock} restant(s), min {x.min_stock}</span></div>)}{!d.low.length&&<p className="mu">Tous les produits sont au-dessus de leur minimum.</p>}</div>
@@ -81,9 +89,9 @@ const HeroArt=()=><svg className="hero-art" viewBox="0 0 320 180" aria-hidden="t
   <g transform="translate(130 118) rotate(14)"><circle r="24" fill="#fff"/><rect x="-18" y="-1.5" width="36" height="3" rx="1.5" fill="#000" opacity=".14"/></g>
   <g transform="translate(270 118)"><rect x="-30" y="-30" width="60" height="60" rx="14" fill="#fff"/><path d="M0-17v34M-17 0h34" stroke="var(--ac)" strokeWidth="11" strokeLinecap="round"/></g>
   <g transform="translate(180 150) rotate(20)"><rect x="-34" y="-14" width="34" height="28" rx="14" fill="var(--ac)" opacity=".9"/><rect x="0" y="-14" width="34" height="28" rx="14" fill="#fff" opacity=".9"/></g></svg>;
-function Pharmacies({me}){
+function Pharmacies({me,enter}){
   const[sel,setSel]=useState(null),[ps,load]=useLoad("/admin/pharmacies"),[f,setF]=useState({rate:me.pharmacy.rate||2350}),[q,setQ]=useState(""),[m,act]=useAct();
-  if(sel)return <Detail id={sel} back={()=>{setSel(null);load()}}/>;
+  if(sel)return <Detail id={sel} back={()=>{setSel(null);load()}} enter={enter} me={me}/>;
   const rows=ps||[],shown=rows.filter(p=>(p.name+" "+(p.city||"")+" "+(p.address||"")).toLowerCase().includes(q.trim().toLowerCase())),
     first=(me?.user?.name||"").split(" ")[0],today=new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,c=>c.toUpperCase());
   const toggle=p=>{if(p.active&&!window.confirm(`Suspendre « ${p.name} » ? Ses utilisateurs ne pourront plus se connecter.`))return;
@@ -110,7 +118,7 @@ function Pharmacies({me}){
         <div><span>Stock (coût)</span><b>{money(p.stock_value)}</b><small>{fcAt(p.stock_value,p.rate)}</small></div>
         <div className={n<0?"neg":"pos"}><span>Solde</span><b>{money(n)}</b><small>{fcAt(n,p.rate)}</small></div></div>
       <div className="pc-line"><span><Icon n="wallet" size={13}/> Caisse {money(p.cash_now)}</span><span><Icon n="inflow" size={13}/> Créances {money(p.receivables)}</span><span><Icon n="outflow" size={13}/> Dettes {money(p.payables)}</span></div>
-      <footer><span className="mu"><Icon n="clock" size={13}/> Dernière vente : {days(p.last_sale)}</span><span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>setSel(p.id)}>Détails</button><button className="btn g sm" onClick={()=>toggle(p)}>{p.active?"Suspendre":"Réactiver"}</button></span></footer></article>})}</div>
+      <footer><span className="mu"><Icon n="clock" size={13}/> Dernière vente : {days(p.last_sale)}</span><span className="f" style={{margin:0}}><button className="btn sm" onClick={()=>enter(p.id)}>Ouvrir</button><button className="btn g sm" onClick={()=>setSel(p.id)}>Détails</button><button className="btn g sm" onClick={()=>toggle(p)}>{p.active?"Suspendre":"Réactiver"}</button></span></footer></article>})}</div>
     <Msg m={m}/>
     <div className="card" id="nouvelle"><div className="sec-h"><span className="kt-ic t-a"><Icon n="plus" size={20}/></span><div><h3>Nouvelle pharmacie</h3><p className="mu">Crée la pharmacie et son compte administrateur. L'administrateur pourra ensuite ajouter son personnel.</p></div></div>
       <div className="f"><input placeholder="Nom de la pharmacie" {...bind(f,setF,"name")}/><input placeholder="Adresse" {...bind(f,setF,"address")}/>

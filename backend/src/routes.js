@@ -23,7 +23,7 @@ r.post("/auth/login",w(async(q,s)=>{const email=String(q.body.email||"").toLower
   s.json({token:jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role,v:u.token_version||0},process.env.JWT_SECRET,{expiresIn:"12h"})})}));
 r.use(auth);
 r.use(require("./depot"));
-r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:u,pharmacy:u.role==="superadmin"?await platform():(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
+r.get("/auth/me",w(async(q,s)=>{const u=(await pool.query("SELECT id,name,email,role FROM users WHERE id=$1 AND active",[q.user.id])).rows[0];if(!u)throw err(401,"Veuillez vous connecter");s.json({user:q.user.sa?{...u,role:"admin",sa:true}:u,pharmacy:u.role==="superadmin"&&!q.user.sa?await platform():(await pool.query(PH+"$1",[q.user.ph])).rows[0]})}));
 // ---- mon compte : chaque utilisateur modifie son propre nom, son e-mail et son mot de passe
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,sign=u=>jwt.sign({id:u.id,ph:u.pharmacy_id,role:u.role,v:u.token_version||0},process.env.JWT_SECRET,{expiresIn:"12h"});
 const checkPw=async(q,pw)=>{const k="pwfail:"+q.user.id;if(+(await redis.get(k))>=5)throw err(429,"Trop de tentatives. Réessayez dans 15 minutes.");
@@ -54,12 +54,14 @@ r.get("/users",can("users"),w(async(q,s)=>s.json((await pool.query("SELECT id,na
 r.post("/users",can("users"),w(async(q,s)=>{const b=q.body;if(!ROLES.includes(b.role)||!b.name||!b.email||String(b.password||"").length<8)throw err(400,"Informations utilisateur invalides");
   const u=(await pool.query("INSERT INTO users(pharmacy_id,name,email,pass_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING id",[q.user.ph,b.name,b.email.toLowerCase(),await bcrypt.hash(b.password,12),b.role])).rows[0];
   await audit(null,q,"USER_CREATED","user",{id:u.id,role:b.role});s.status(201).json(u)}));
-r.patch("/users/:id",can("users"),w(async(q,s)=>{const b=q.body,id=+q.params.id;
+r.patch("/users/:id",can("users"),w(async(q,s)=>{const b=q.body,id=+q.params.id,email=b.email===undefined?null:String(b.email).trim().toLowerCase();
   if(id===q.user.id)throw err(400,"Vous ne pouvez pas modifier votre propre compte");
   if(b.role!==undefined&&!ROLES.includes(b.role))throw err(400,"Rôle invalide");
-  const x=(await pool.query("UPDATE users SET active=COALESCE($1,active),role=COALESCE($2,role),name=COALESCE($3,name) WHERE id=$4 AND pharmacy_id=$5 AND role<>'superadmin' RETURNING id",[b.active===undefined?null:!!b.active,b.role||null,String(b.name||"").trim()||null,id,q.user.ph])).rows[0];
+  if(email!==null&&(!EMAIL.test(email)||email.length>120))throw err(400,"Adresse e-mail invalide");
+  let x;try{x=(await pool.query("UPDATE users SET active=COALESCE($1,active),role=COALESCE($2,role),name=COALESCE($3,name),email=COALESCE($6,email) WHERE id=$4 AND pharmacy_id=$5 AND role<>'superadmin' RETURNING id",[b.active===undefined?null:!!b.active,b.role||null,String(b.name||"").trim()||null,id,q.user.ph,email])).rows[0]}
+  catch(e){if(e.code==="23505")throw err(409,"Cet e-mail est déjà utilisé");throw e}
   if(!x)throw err(404,"Utilisateur inconnu");
-  await audit(null,q,b.role===undefined&&b.name===undefined?"USER_ACTIVE":"USER_UPDATED","user",{id,...(b.active!==undefined&&{active:!!b.active}),...(b.role&&{role:b.role})});s.json({ok:true})}));
+  await audit(null,q,b.role===undefined&&b.name===undefined&&email===null?"USER_ACTIVE":"USER_UPDATED","user",{id,...(b.active!==undefined&&{active:!!b.active}),...(b.role&&{role:b.role}),...(b.name&&{name:String(b.name).trim()}),...(email&&{email})});s.json({ok:true})}));
 r.post("/users/:id/password",can("users"),w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
   const x=(await pool.query("UPDATE users SET pass_hash=$1,token_version=token_version+1 WHERE id=$2 AND pharmacy_id=$3 AND role<>'superadmin' RETURNING id",[await bcrypt.hash(q.body.password,12),+q.params.id,q.user.ph])).rows[0];
   if(!x)throw err(404,"Utilisateur inconnu");await audit(null,q,"USER_PASSWORD_RESET","user",{id:x.id});s.json({ok:true})}));
@@ -133,16 +135,22 @@ r.get("/dashboard",can("dashboard"),w(async(q,s)=>{const ph=q.user.ph,one=async(
     expiring:await one("SELECT p.name,l.lot_no,l.qty,(l.expiry-CURRENT_DATE)::int AS days_left FROM lots l JOIN products p ON p.id=l.product_id WHERE l.pharmacy_id=$1 AND l.qty>0 AND l.expiry<=CURRENT_DATE+30 ORDER BY l.expiry")})}));
 r.get("/audit",can("audit"),w(async(q,s)=>s.json((await pool.query("SELECT a.id,a.action,a.entity,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 100",[q.user.ph])).rows)));
 // ---- mon activité : chaque utilisateur voit tout ce qu'il a lui-même fait (jamais les actions des autres)
-r.get("/me/activity",w(async(q,s)=>{const {ph,id}=q.user,D=/^\d{4}-\d{2}-\d{2}$/,from=D.test(q.query.from||"")?q.query.from:null,to=D.test(q.query.to||"")?q.query.to:null,before=+q.query.before>0?+q.query.before:null;
+const ownUser=async(q,uid)=>{if(!(await pool.query("SELECT 1 FROM users WHERE id=$1 AND pharmacy_id=$2 AND role<>'superadmin'",[uid,q.user.ph])).rows[0])throw err(404,"Utilisateur inconnu")};
+const activityOf=async(q,s,id)=>{const {ph}=q.user,D=/^\d{4}-\d{2}-\d{2}$/,from=D.test(q.query.from||"")?q.query.from:null,to=D.test(q.query.to||"")?q.query.to:null,before=+q.query.before>0?+q.query.before:null;
   const rows=(await pool.query("SELECT id,action,entity,detail,ip,created_at FROM audit_log WHERE pharmacy_id=$1 AND user_id=$2 AND ($3::date IS NULL OR created_at>=$3::date) AND ($4::date IS NULL OR created_at<$4::date+1) AND ($5::bigint IS NULL OR id<$5) ORDER BY id DESC LIMIT 201",[ph,id,from,to,before])).rows;
   const [st]=(await pool.query("SELECT count(*) FILTER(WHERE created_at>=CURRENT_DATE)::int AS today,count(*) FILTER(WHERE created_at>=date_trunc('week',now()))::int AS week,count(*)::int AS total FROM audit_log WHERE pharmacy_id=$1 AND user_id=$2 AND action<>'LOGIN'",[ph,id])).rows;
   const [sl]=(await pool.query("SELECT count(*)::int AS n,COALESCE(sum(total),0) AS total FROM sales WHERE pharmacy_id=$1 AND user_id=$2 AND created_at>=CURRENT_DATE",[ph,id])).rows;
-  s.json({stats:{...st,salesToday:sl.n,salesTodayTotal:sl.total},items:rows.slice(0,200),more:rows.length>200})}));
+  s.json({stats:{...st,salesToday:sl.n,salesTodayTotal:sl.total},items:rows.slice(0,200),more:rows.length>200})};
+r.get("/me/activity",w((q,s)=>activityOf(q,s,q.user.id)));
+// activité d'un membre du personnel (administrateur de la pharmacie, ou super administrateur qui a ouvert la pharmacie)
+r.get("/users/:id/activity",can("users"),w(async(q,s)=>{await ownUser(q,+q.params.id);return activityOf(q,s,+q.params.id)}));
 // détail d'une de mes ventes (lignes, lots, remise) : réservé à la personne qui a fait la vente
-r.get("/me/sales/:id",w(async(q,s)=>{const {ph,id}=q.user,sale=(await pool.query("SELECT id,subtotal,discount_pct,total,payment_method,created_at FROM sales WHERE id=$1 AND pharmacy_id=$2 AND user_id=$3",[+q.params.id||0,ph,id])).rows[0];
+const saleOf=async(q,s,id)=>{const {ph}=q.user,sale=(await pool.query("SELECT id,subtotal,discount_pct,total,payment_method,created_at FROM sales WHERE id=$1 AND pharmacy_id=$2 AND user_id=$3",[+q.params.id||0,ph,id])).rows[0];
   if(!sale)throw err(404,"Vente introuvable");
   const items=(await pool.query("SELECT p.name,l.lot_no,l.expiry::text AS expiry,si.qty,si.price FROM sale_items si JOIN products p ON p.id=si.product_id JOIN lots l ON l.id=si.lot_id WHERE si.sale_id=$1 ORDER BY si.id",[sale.id])).rows;
-  s.json({...sale,items})}));
+  s.json({...sale,items})};
+r.get("/me/sales/:id",w((q,s)=>saleOf(q,s,q.user.id)));
+r.get("/users/:uid/sales/:id",can("users"),w(async(q,s)=>{await ownUser(q,+q.params.uid);return saleOf(q,s,+q.params.uid)}));
 // ---- super administrateur : vue et contrôle de toutes les pharmacies
 const sa=can("sa"),ADM=(q,pid)=>({user:{ph:pid,id:q.user.id},ip:q.ip}),PF=q=>q.query.pharmacy?+q.query.pharmacy:null;
 const PSTAT="SELECT p.id,p.name,p.address,p.logo,p.color,p.rate,p.active,p.created_at,p.contact_email,p.phone,p.city,p.tax_id,"+
@@ -194,8 +202,15 @@ r.get("/admin/pharmacies/:id",sa,w(async(q,s)=>{const id=+q.params.id,one=async 
     by_method:await one("SELECT payment_method,count(*)::int AS n,sum(total) AS total FROM sales WHERE pharmacy_id=$1 GROUP BY 1 ORDER BY 3 DESC"),
     sessions:await one("SELECT c.id,u.name AS cashier,c.opened_at,c.closed_at,c.opening_float,c.expected,c.counted FROM cash_sessions c JOIN users u ON u.id=c.user_id WHERE c.pharmacy_id=$1 ORDER BY c.id DESC LIMIT 10"),
     audit:await one("SELECT a.id,a.action,a.detail,a.created_at,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.pharmacy_id=$1 ORDER BY a.id DESC LIMIT 30")})}));
-r.patch("/admin/users/:id",sa,w(async(q,s)=>{const x=(await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[!!q.body.active,q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
-  await audit(null,ADM(q,x.pharmacy_id),"ADMIN_USER_ACTIVE","user",{id:+q.params.id,active:!!q.body.active});s.json({ok:true})}));
+r.patch("/admin/users/:id",sa,w(async(q,s)=>{const b=q.body,email=b.email===undefined?null:String(b.email).trim().toLowerCase();
+  if(b.role!==undefined&&!ROLES.includes(b.role))throw err(400,"Rôle invalide");
+  if(email!==null&&(!EMAIL.test(email)||email.length>120))throw err(400,"Adresse e-mail invalide");
+  if(b.name!==undefined&&String(b.name).trim().length<2)throw err(400,"Nom trop court");
+  let x;try{x=(await pool.query("UPDATE users SET active=COALESCE($1,active),role=COALESCE($2,role),name=COALESCE($3,name),email=COALESCE($4,email) WHERE id=$5 AND role<>'superadmin' RETURNING pharmacy_id",[b.active===undefined?null:!!b.active,b.role||null,b.name===undefined?null:String(b.name).trim(),email,q.params.id])).rows[0]}
+  catch(e){if(e.code==="23505")throw err(409,"Cet e-mail est déjà utilisé");throw e}
+  if(!x)throw err(404,"Utilisateur inconnu");
+  const only=b.role===undefined&&b.name===undefined&&email===null;
+  await audit(null,ADM(q,x.pharmacy_id),only?"ADMIN_USER_ACTIVE":"ADMIN_USER_UPDATED","user",{id:+q.params.id,...(b.active!==undefined&&{active:!!b.active}),...(b.role&&{role:b.role}),...(b.name&&{name:String(b.name).trim()}),...(email&&{email})});s.json({ok:true})}));
 r.post("/admin/users/:id/password",sa,w(async(q,s)=>{if(String(q.body.password||"").length<8)throw err(400,"Mot de passe de 8 caractères minimum");
   const x=(await pool.query("UPDATE users SET pass_hash=$1,token_version=token_version+1 WHERE id=$2 AND role<>'superadmin' RETURNING pharmacy_id",[await bcrypt.hash(q.body.password,12),q.params.id])).rows[0];if(!x)throw err(404,"Utilisateur inconnu");
   await audit(null,ADM(q,x.pharmacy_id),"ADMIN_PASSWORD_RESET","user",{id:+q.params.id});s.json({ok:true})}));

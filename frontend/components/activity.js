@@ -20,7 +20,7 @@ const CATS=[
 const catOf=a=>CATS.find(c=>c.re.test(a))||{k:"other",t:"Autre",i:"chart",tone:"a"};
 
 // Libellés français des champs enregistrés
-const LBL={id:"N°",total:"Total",amount:"Montant",paid:"Payé",paymentMethod:"Mode de paiement",method:"Mode de paiement",discountPct:"Remise (%)",customer:"Client",supplier:"Fournisseur",
+const LBL={via:"Fait par",id:"N°",total:"Total",amount:"Montant",paid:"Payé",paymentMethod:"Mode de paiement",method:"Mode de paiement",discountPct:"Remise (%)",customer:"Client",supplier:"Fournisseur",
   ref:"Référence",number:"Numéro",invoiceNo:"N° de facture fournisseur",invoice:"Facture",reason:"Motif",qty:"Quantité",lot:"Lot",old:"Avant",new:"Après",name:"Nom",category:"Catégorie",
   expected:"Attendu en caisse",counted:"Compté",difference:"Écart",disposition:"Sort des produits",credit:"Crédit",allocations:"Répartition",override:"Dérogation",role:"Rôle",active:"Actif",
   email:"E-mail",address:"Sous-titre",color:"Couleur",logo:"Logo",creditLimit:"Plafond de crédit",paymentTermsDays:"Délai de paiement (jours)",productId:"Produit n°",price:"Prix",receivedBy:"Reçu par",rate:"Taux",lines:"Lignes"};
@@ -35,9 +35,9 @@ const dayKey=s=>new Date(s).toLocaleDateString("fr-FR",{weekday:"long",day:"nume
 const hm=s=>new Date(s).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
 
 // Détail complet d'une action : champs enregistrés + document lié (vente, facture)
-function Detail({x,me,can}){
-  const d=x.detail||{},keys=Object.keys(d),saleId=x.action==="SALE"?d.id:null,invId=/^INVOICE_|^RETURN_CUSTOMER$/.test(x.action)&&d.id&&can("whole")?d.id:null,[sale,setSale]=useState(null),[inv,setInv]=useState(null),[err,setErr]=useState("");
-  useEffect(()=>{if(saleId)api("/me/sales/"+saleId).then(setSale).catch(e=>setErr(e.message))},[saleId]);
+function Detail({x,me,can,uid,ph}){
+  const d=x.detail||{},keys=Object.keys(d),saleId=x.action==="SALE"?d.id:null,invId=/^INVOICE_|^RETURN_CUSTOMER$/.test(x.action)&&d.id&&can("whole")?d.id:null,[sale,setSale]=useState(null),[inv,setInv]=useState(null),[err,setErr]=useState(""),o=ph?{headers:{"X-Pharmacy":String(ph)}}:{};
+  useEffect(()=>{if(saleId)api(uid?`/users/${uid}/sales/${saleId}`:"/me/sales/"+saleId,o).then(setSale).catch(e=>setErr(e.message))},[saleId]);
   return <div className="act-det">
     <div className="act-grid">
       <div><span>Action</span><b>{tr(ACT,x.action)}</b></div>
@@ -51,17 +51,17 @@ function Detail({x,me,can}){
       {sale&&<><Tbl head={["Produit","Lot","Péremption","Qté","Prix","Montant"]} rows={sale.items.map(l=>[l.name,l.lot_no,l.expiry,l.qty,both(l.price),both(l.price*l.qty)])}/>
         <div className="act-tot"><div className="row"><span>Sous-total</span><b>{both(sale.subtotal)}</b></div>{+sale.discount_pct>0&&<div className="row"><span>Remise ({sale.discount_pct} %)</span><b>-{both(sale.subtotal-sale.total)}</b></div>}
           <div className="row"><span>Total</span><b>{both(sale.total)}</b></div><div className="row"><span>Paiement</span><b>{tr(PAY,sale.payment_method)}</b></div></div></>}</div>}
-    {invId&&<div className="act-doc">{!inv?<button className="btn g" onClick={()=>api("/invoices/"+invId).then(setInv).catch(e=>setErr(e.message))}><Icon n="receipt" size={16}/> Voir la facture complète</button>
+    {invId&&<div className="act-doc">{!inv?<button className="btn g" onClick={()=>api("/invoices/"+invId,o).then(setInv).catch(e=>setErr(e.message))}><Icon n="receipt" size={16}/> Voir la facture complète</button>
       :<><Doc d={inv} me={me} mode="invoice"/><button className="btn g" style={{marginTop:10}} onClick={()=>setInv(null)}>Masquer la facture</button></>}{err&&<p className="err">{err}</p>}</div>}
   </div>;
 }
 
-export function Activity({me,can}){
+export function Activity({me,can,uid,ph}){
   const[from,setFrom]=useState(""),[to,setTo]=useState(""),[cat,setCat]=useState("all"),[q,setQ]=useState(""),[open,setOpen]=useState(null),
     [items,setItems]=useState(null),[more,setMore]=useState(false),[stats,setStats]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState("");
-  const qs=extra=>"/me/activity?"+new URLSearchParams({...(from&&{from}),...(to&&{to}),...extra}).toString();
-  useEffect(()=>{setItems(null);setOpen(null);api(qs({})).then(r=>{setItems(r.items);setMore(r.more);setStats(r.stats)}).catch(e=>setErr(e.message))},[from,to]);
-  const loadMore=async()=>{setBusy(true);try{const r=await api(qs({before:items[items.length-1].id}));setItems([...items,...r.items]);setMore(r.more)}catch(e){setErr(e.message)}setBusy(false)};
+  const o=ph?{headers:{"X-Pharmacy":String(ph)}}:{},qs=extra=>(uid?`/users/${uid}/activity`:"/me/activity")+"?"+new URLSearchParams({...(from&&{from}),...(to&&{to}),...extra}).toString();
+  useEffect(()=>{setItems(null);setOpen(null);api(qs({}),o).then(r=>{setItems(r.items);setMore(r.more);setStats(r.stats)}).catch(e=>setErr(e.message))},[from,to,uid,ph]);
+  const loadMore=async()=>{setBusy(true);try{const r=await api(qs({before:items[items.length-1].id}),o);setItems([...items,...r.items]);setMore(r.more)}catch(e){setErr(e.message)}setBusy(false)};
   const list=useMemo(()=>(items||[]).filter(x=>(cat==="all"||catOf(x.action).k===cat)&&(!q.trim()||(tr(ACT,x.action)+" "+JSON.stringify(x.detail||{})).toLowerCase().includes(q.trim().toLowerCase()))),[items,cat,q]);
   const counts=useMemo(()=>{const c={};(items||[]).forEach(x=>{const k=catOf(x.action).k;c[k]=(c[k]||0)+1});return c},[items]);
   const groups=[];list.forEach(x=>{const k=dayKey(x.created_at),g=groups[groups.length-1];g&&g.k===k?g.rows.push(x):groups.push({k,rows:[x]})});
@@ -96,7 +96,7 @@ export function Activity({me,can}){
               <span className="act-tx"><b>{tr(ACT,x.action)}</b><small>{sm||c.t}</small></span>
               <span className="act-am">{a!==null&&typeof a==="number"&&<b>{money(a)}</b>}<small>{hm(x.created_at)}</small></span>
               <span className="act-chev"><Icon n="arrow" size={14}/></span></button>
-            {on&&<Detail x={x} me={me} can={can}/>}</div>})}
+            {on&&<Detail x={x} me={me} can={can} uid={uid} ph={ph}/>}</div>})}
       </div>)}
       {more&&<div style={{textAlign:"center",marginTop:14}}><button className="btn g" onClick={loadMore} disabled={busy}>{busy?"Chargement…":"Charger les actions plus anciennes"}</button></div>}
     </div></>;
